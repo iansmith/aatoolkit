@@ -1,8 +1,8 @@
 // RealEngine is the reconciliation engine wiring launchers
 // (internal/lifecycle), teardown (internal/lifecycle), observation
 // (internal/observe), and health (internal/health) into the fleet verbs
-// (design/aa-server-status.md §2, §3, §6.3, §6.5). It replaces StubEngine as
-// aa-server-status's live Engine implementation.
+// (design/aa-server-status.md §2, §3, §6.3, §6.5). It is aa-server-status's
+// Engine implementation.
 package main
 
 import (
