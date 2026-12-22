@@ -3,9 +3,11 @@ package realtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	neturl "net/url"
+	"strings"
 
 	"github.com/coder/websocket"
 )
@@ -58,9 +60,14 @@ func Dial(ctx context.Context, url string, opts ...DialOption) (*Client, error) 
 	}
 	conn, _, err := websocket.Dial(ctx, url, dialOpts)
 	if err != nil {
-		// redactUserinfo keeps credentials out of logs: a ws:// URL may carry
+		// RedactUserinfo keeps credentials out of logs: a ws:// URL may carry
 		// user:password, and this error is the one thing guaranteed to be logged.
-		return nil, fmt.Errorf("realtime: dial %s: %w", redactUserinfo(url), err)
+		// err quotes a URL that does not parse, so only the reason is given then.
+		safe, reason, ok := RedactUserinfo(url)
+		if !ok {
+			return nil, fmt.Errorf("realtime: dial (unparseable URL): %w", reason)
+		}
+		return nil, fmt.Errorf("realtime: dial %s: %w", safe, err)
 	}
 	conn.SetReadLimit(readLimit)
 	c := &Client{conn: conn, writeSem: make(chan struct{}, 1)}
@@ -304,16 +311,26 @@ func (c *Client) Close() error {
 	return c.conn.Close(websocket.StatusNormalClosure, "")
 }
 
-// redactUserinfo strips any credentials from a URL so it is safe to log. A URL
-// that will not parse is reported as-is: it cannot contain structured userinfo,
-// and hiding a malformed address makes the error harder to act on.
-func redactUserinfo(raw string) string {
+// RedactUserinfo strips any credentials from a URL so it is safe to log. ok is
+// false, and safe empty, when raw does not parse: it may still hold a readable
+// user:password (a bad escape in its path is enough), so it must not be printed.
+// reason is then why it does not parse, cut before the part of the URL it quotes:
+// a password with a slash in it reads as a port, and is quoted as an invalid one.
+func RedactUserinfo(raw string) (safe string, reason error, ok bool) {
 	u, err := neturl.Parse(raw)
-	if err != nil || u.User == nil {
-		return raw
+	if err != nil {
+		var urlErr *neturl.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		why, _, _ := strings.Cut(err.Error(), `"`)
+		return "", errors.New(strings.TrimSpace(why)), false
+	}
+	if u.User == nil {
+		return raw, nil, true
 	}
 	u.User = neturl.User("redacted")
-	return u.String()
+	return u.String(), nil, true
 }
 
 // send marshals and writes one client event.
