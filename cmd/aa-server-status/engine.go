@@ -664,7 +664,7 @@ func (e *RealEngine) upOne(s config.Server) verbOutcome {
 		// only reason up touches something it already owns) before
 		// declaring an idempotent skip.
 		if s.Type == config.TypeSource {
-			if outcome, handled := e.rebuildIfStaleOwned(s); handled {
+			if outcome, handled := e.rebuildIfStale(s, func() error { return e.teardownOne(s) }); handled {
 				return outcome
 			}
 		}
@@ -684,24 +684,31 @@ func (e *RealEngine) upOne(s config.Server) verbOutcome {
 	// first launch, same as an already-owned stale server, just without a
 	// stop step (nothing to stop).
 	if s.Type == config.TypeSource {
-		if outcome, handled := e.rebuildIfStaleCold(s); handled {
+		if outcome, handled := e.rebuildIfStale(s, nil); handled {
 			return outcome
 		}
 	}
 
+	logPath, err := e.launchAndAwait(s)
+	if err != nil && logPath == "" {
+		err = fmt.Errorf("launching %s: %w", s.Name, err)
+	}
+	return verbOutcome{Name: s.Name, Err: err, LogPath: logPath}
+}
+
+// launchAndAwait launches s, registers it as our own live child, builds its
+// health probe and polls it ready. Every path that starts a server goes
+// through it. logPath is set as soon as the process has started, so an error
+// with no logPath is a launch that failed.
+func (e *RealEngine) launchAndAwait(s config.Server) (logPath string, err error) {
 	proc, err := e.launch(s)
 	if err != nil {
-		return verbOutcome{Name: s.Name, Err: fmt.Errorf("launching %s: %w", s.Name, err)}
+		return "", err
 	}
-
 	e.mu.Lock()
 	e.procs[s.Name] = proc
 	e.mu.Unlock()
-
-	if err := e.buildProbeAndPollReady(s, proc); err != nil {
-		return verbOutcome{Name: s.Name, Err: err, LogPath: proc.LogPath}
-	}
-	return verbOutcome{Name: s.Name, LogPath: proc.LogPath}
+	return proc.LogPath, e.buildProbeAndPollReady(s, proc)
 }
 
 // buildProbeAndPollReady runs the two steps that must happen, in order,
@@ -711,10 +718,7 @@ func (e *RealEngine) upOne(s config.Server) verbOutcome {
 //
 // This must run once here, not inside the probe itself: probeExec has no
 // build step to run against, by design (design/aa-server-status.md §6.1).
-// The three launch paths that reach this point (upOne's cold-launch body,
-// and rebuildIfStaleOwned/rebuildIfStaleCold's Start callbacks) all funnel
-// through this one function rather than repeating the sequence, so a future
-// change to the ordering can't land in two of the three and miss the third.
+// Its one caller is launchAndAwait, which every launch path goes through.
 func (e *RealEngine) buildProbeAndPollReady(s config.Server, proc *lifecycle.Process) error {
 	if _, err := lifecycle.EnsureHealthProbeBuilt(s); err != nil {
 		return err
@@ -763,11 +767,12 @@ func (e *RealEngine) checkPortConflict(s config.Server, declared []int, ownPID i
 	return nil
 }
 
-// rebuildIfStaleOwned probes an owned source server for staleness and, if
-// stale, rebuilds+relaunches it via lifecycle.PerformBuild's stop->replace
-// ->start sequencing. handled is false when the server isn't stale (caller
-// should fall through to the idempotent already-up skip).
-func (e *RealEngine) rebuildIfStaleOwned(s config.Server) (outcome verbOutcome, handled bool) {
+// rebuildIfStale probes a source server for staleness and, if stale,
+// rebuilds and relaunches it via lifecycle.PerformBuild's stop->replace->start
+// sequencing. stop tears down our own live child first; it is nil when nothing
+// of ours is running (upOne's cold-launch path). handled is false when the
+// server isn't stale: the caller goes on as if this had not been called.
+func (e *RealEngine) rebuildIfStale(s config.Server, stop func() error) (outcome verbOutcome, handled bool) {
 	probe, err := lifecycle.ProbeStaleness(s)
 	if err != nil {
 		return verbOutcome{Name: s.Name, Err: fmt.Errorf("probing staleness for %s: %w", s.Name, err)}, true
@@ -779,56 +784,10 @@ func (e *RealEngine) rebuildIfStaleOwned(s config.Server) (outcome verbOutcome, 
 
 	var logPath string
 	lc := &lifecycle.BuildLifecycle{
-		Stop: func() error {
-			return e.teardownOne(s)
-		},
-		Start: func() error {
-			proc, err := e.launch(s)
-			if err != nil {
-				return err
-			}
-			logPath = proc.LogPath
-			e.mu.Lock()
-			e.procs[s.Name] = proc
-			e.mu.Unlock()
-			return e.buildProbeAndPollReady(s, proc)
-		},
-	}
-
-	if _, err := lifecycle.PerformBuild(s, lc); err != nil {
-		return verbOutcome{Name: s.Name, Err: fmt.Errorf("rebuilding stale %s: %w", s.Name, err), LogPath: logPath}, true
-	}
-	return verbOutcome{Name: s.Name, LogPath: logPath}, true
-}
-
-// rebuildIfStaleCold is rebuildIfStaleOwned's counterpart for a server
-// nothing of ours is running yet (upOne's cold-launch path): same
-// probe-and-replace-if-stale, but with no Stop callback — there is nothing
-// to tear down before replacing the on-disk binary. handled is false when
-// the server isn't stale, in which case the caller proceeds with its
-// normal (unchanged) launch.
-func (e *RealEngine) rebuildIfStaleCold(s config.Server) (outcome verbOutcome, handled bool) {
-	probe, err := lifecycle.ProbeStaleness(s)
-	if err != nil {
-		return verbOutcome{Name: s.Name, Err: fmt.Errorf("probing staleness for %s: %w", s.Name, err)}, true
-	}
-	defer probe.Cleanup()
-	if !probe.Stale {
-		return verbOutcome{}, false
-	}
-
-	var logPath string
-	lc := &lifecycle.BuildLifecycle{
-		Start: func() error {
-			proc, err := e.launch(s)
-			if err != nil {
-				return err
-			}
-			logPath = proc.LogPath
-			e.mu.Lock()
-			e.procs[s.Name] = proc
-			e.mu.Unlock()
-			return e.buildProbeAndPollReady(s, proc)
+		Stop: stop,
+		Start: func() (err error) {
+			logPath, err = e.launchAndAwait(s)
+			return err
 		},
 	}
 
@@ -1452,16 +1411,8 @@ func (e *RealEngine) Build(name string) error {
 				if err != nil {
 					return err
 				}
-				launchable := resolved[0]
-
-				proc, err := e.launch(launchable)
-				if err != nil {
-					return err
-				}
-				e.mu.Lock()
-				e.procs[launchable.Name] = proc
-				e.mu.Unlock()
-				return e.pollReady(launchable, proc)
+				_, err = e.launchAndAwait(resolved[0])
+				return err
 			},
 		}
 	}

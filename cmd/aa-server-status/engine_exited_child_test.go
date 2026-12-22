@@ -142,14 +142,14 @@ func TestRealEngine_Up_AfterChildExitsOnItsOwn_LaunchesReplacement(t *testing.T)
 }
 
 // AATK-106 DoD 2: an exited SOURCE child must take upOne's cold-launch path,
-// not the owned-stale path — rebuildIfStaleOwned's Stop callback would tear
+// not the owned-stale path — rebuildIfStale's Stop callback would tear
 // down a PID that is already dead.
 //
 // The binary is deliberately left FRESH, because that is the only shape that
 // tells the two paths apart from outside. With a fresh binary
-// rebuildIfStaleOwned returns handled=false and base falls straight into the
+// rebuildIfStale returns handled=false and base falls straight into the
 // idempotent already-up skip, launching nothing; the cold path launches. (A
-// stale binary would not discriminate: base would enter rebuildIfStaleOwned,
+// stale binary would not discriminate: base would enter rebuildIfStale,
 // tear down the dead PID more or less harmlessly, and relaunch anyway.)
 func TestRealEngine_Up_AfterSourceChildExits_TakesColdLaunchPath(t *testing.T) {
 	port := freeTestPort(t)
