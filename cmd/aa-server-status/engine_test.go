@@ -1504,3 +1504,43 @@ func TestRealEngine_Build_UnpromptedServerAsksNothing(t *testing.T) {
 		t.Errorf("expected the rebuilt server back up, got %+v", got)
 	}
 }
+
+// A rebuild relaunches the server through the same steps as up, so a health
+// probe that went missing since up is built before the server is polled.
+func TestRealEngine_Build_BuildsTheHealthProbeBeforePolling(t *testing.T) {
+	port := freeTestPort(t)
+	binPath := filepath.Join(t.TempDir(), "tdlistener-probed")
+	probeBin := filepath.Join(t.TempDir(), "probe")
+	srv := tdlistenerSourceServer(t, "svc", port, binPath)
+	srv.Health = config.Health{
+		Exec: []string{probeBin},
+		Source: config.SourceExec{
+			Build:  "go build -o " + probeBin + " ../../internal/lifecycle/testdata/buildable_v1",
+			Binary: probeBin,
+		},
+	}
+
+	cfg := config.Config{Supervisor: testSupervisor(t), Servers: []config.Server{srv}}
+	eng := NewEngine(cfg, nil, nil)
+	t.Cleanup(func() { eng.TeardownAll() })
+
+	if err := eng.Up("svc"); err != nil {
+		t.Fatalf("Up(\"svc\"): %v", err)
+	}
+	if err := os.Remove(probeBin); err != nil {
+		t.Fatalf("removing the probe: %v", err)
+	}
+	if err := os.WriteFile(binPath, []byte("stale"), 0o755); err != nil {
+		t.Fatalf("staling the binary: %v", err)
+	}
+
+	if err := eng.Build("svc"); err != nil {
+		t.Errorf("Build(\"svc\"): %v", err)
+	}
+	if _, err := os.Stat(probeBin); err != nil {
+		t.Errorf("Build did not build the health probe: %v", err)
+	}
+	if got := eng.Status(); len(got) != 1 || got[0].State != StateUp {
+		t.Errorf("after the rebuild the server is %+v, want it up", got)
+	}
+}
