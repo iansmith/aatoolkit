@@ -280,8 +280,3 @@ func EncodeConnected() ([]byte, error) {
 	}
 	return json.Marshal(msg)
 }
-
-// EncodeDTMF is a panic-stub for DTMF encoding (not yet implemented).
-func EncodeDTMF(streamSID, digit string) ([]byte, error) {
-	panic("twilio: dtmf encoding not implemented yet")
-}

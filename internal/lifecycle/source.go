@@ -83,27 +83,15 @@ func insertGoDirFlag(fields []string, dir string) ([]string, error) {
 	return out, nil
 }
 
-// RewriteBuildOutput replaces the "-o <path>" token pair in buildCmd with
-// newPath, per design/aa-server-status.md §5: the canonical build command's
-// output path is rewritten to a temp path for the staleness probe (and
-// reused by the real rebuild).
+// rewriteBuildOutputFields replaces the "-o <path>" token pair in buildCmd
+// with newPath and returns the split fields, per design/aa-server-status.md
+// §5: the canonical build command's output path is rewritten to a temp path
+// for the staleness probe (and reused by the real rebuild).
 //
 // Only a literal, space-separated "-o" token followed by a path token
 // counts as the pair — "-o=path" (single token) and long-flag forms like
 // "--output" are NOT rewritten; both fall through to the same "missing -o"
 // hard error: only the explicit token pair counts.
-func RewriteBuildOutput(buildCmd, newPath string) (string, error) {
-	fields, err := rewriteBuildOutputFields(buildCmd, newPath)
-	if err != nil {
-		return "", err
-	}
-	return strings.Join(fields, " "), nil
-}
-
-// rewriteBuildOutputFields is RewriteBuildOutput's token-pair replace,
-// operating on and returning the already-split fields — buildToTemp needs
-// the fields form anyway (to insert -buildvcs=false), so this avoids a
-// join-then-resplit round trip.
 func rewriteBuildOutputFields(buildCmd, newPath string) ([]string, error) {
 	fields := strings.Fields(buildCmd)
 
@@ -128,7 +116,7 @@ func rewriteBuildOutputFields(buildCmd, newPath string) ([]string, error) {
 // so appending -buildvcs=false after the package pattern would make the go
 // tool treat it as an (invalid) additional package pattern instead of a
 // flag. Assumes -o already appears in fields (call after a successful
-// RewriteBuildOutput) and is a no-op if -buildvcs=false is already present
+// rewriteBuildOutputFields) and is a no-op if -buildvcs=false is already present
 // anywhere in fields.
 func insertBuildVCSFalse(fields []string) []string {
 	for _, f := range fields {

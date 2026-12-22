@@ -215,21 +215,6 @@ func verify(ctx context.Context, target Target, signal KillSignal) (Result, erro
 	return Result{Name: target.Name, Signal: signal, VerifiedClean: true}, nil
 }
 
-// portListening reports whether any process on the host currently holds
-// port p in LISTEN state, using the same observation primitives as the
-// up-precondition gate (internal/observe), so "free" here means exactly
-// what it means everywhere else in aa-server-status: no LISTEN holder,
-// regardless of which process (ours, a fresh relaunch, or a stray) holds
-// it. Teardown's own target process, if it still exists at all, would
-// necessarily show up here too — there is no separate "is it still ours"
-// check because after a kill attempt, any listener at all on a declared
-// port is the anomaly. A single-port convenience wrapper around
-// listeningPortSet, used by tests and by callers that only care about one
-// port at a time.
-func portListening(port int) bool {
-	return len(listeningPortSet([]int{port})) > 0
-}
-
 // ResolveGracePeriod returns s's own grace-period override when set, else
 // falls back to supervisor's (already-defaulted) value. This is the only
 // place the per-server-override-falls-back-to-supervisor-default rule

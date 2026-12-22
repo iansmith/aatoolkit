@@ -2,7 +2,6 @@ package main
 
 import (
 	"math"
-	"time"
 
 	"github.com/iansmith/aatoolkit/telephony"
 )
@@ -89,28 +88,4 @@ func warmToneFrames() []byte {
 		}
 	}
 	return out
-}
-
-// playWarmTones hands the scale to the player and tells the filler about it.
-//
-// ONE function because they are one act. Played without the fed(), the filler
-// sees a player it believes has been fed nothing and writes silence frames on
-// top of the scale for as long as the scale lasts, interleaving the two and
-// destroying the measurement. Those were two adjacent lines in dial until a
-// mutation showed that deleting the second broke nothing any test could see --
-// which is precisely the shape of a thing that gets separated later.
-//
-// Frame by frame, not as one blob: a single 3s write would enter the pipe in
-// one call and bypass the pacing entirely, which is the burst shape this client
-// exists to have stopped producing.
-func playWarmTones(play func([]byte), f *playoutFiller, now time.Time) {
-	warm := warmToneFrames()
-	for off := 0; off < len(warm); off += muLawFrame20ms {
-		end := off + muLawFrame20ms
-		if end > len(warm) {
-			end = len(warm)
-		}
-		play(warm[off:end])
-	}
-	f.fed(warm, now)
 }

@@ -17,7 +17,6 @@ package observe
 import (
 	"errors"
 	"fmt"
-	"os/exec"
 
 	gopsnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
@@ -30,21 +29,6 @@ type Identity struct {
 	PID     int32
 	Cmdline []string
 	Ours    bool
-}
-
-// NewOursIdentity builds the Identity for a process aa-server-status itself
-// spawned and holds a live handle for. cmd.Process must be non-nil (i.e. the
-// command must already have been started).
-func NewOursIdentity(cmd *exec.Cmd) (*Identity, error) {
-	if cmd == nil || cmd.Process == nil {
-		return nil, fmt.Errorf("observe: NewOursIdentity requires a started *exec.Cmd")
-	}
-	pid := int32(cmd.Process.Pid)
-	cmdline, err := cmdlineForPID(pid)
-	if err != nil {
-		return nil, fmt.Errorf("observe: cmdline for our-child pid %d: %w", pid, err)
-	}
-	return &Identity{PID: pid, Cmdline: cmdline, Ours: true}, nil
 }
 
 // NewForeignIdentity builds the Identity for an arbitrary PID that

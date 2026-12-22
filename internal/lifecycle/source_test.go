@@ -169,21 +169,21 @@ func TestLaunchSource_RelativeBinaryResolvesAgainstOwnCwdNotDir(t *testing.T) {
 	}
 }
 
-// ---- RewriteBuildOutput ----
+// ---- rewriteBuildOutputFields ----
 
-func TestRewriteBuildOutput_ReplacesPathToken(t *testing.T) {
-	got, err := RewriteBuildOutput("go build -o build/server ./cmd/server", "/tmp/xyz/server")
+func TestRewriteBuildOutputFields_ReplacesPathToken(t *testing.T) {
+	got, err := rewriteBuildOutputFields("go build -o build/server ./cmd/server", "/tmp/xyz/server")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := "go build -o /tmp/xyz/server ./cmd/server"
-	if got != want {
+	want := []string{"go", "build", "-o", "/tmp/xyz/server", "./cmd/server"}
+	if !slices.Equal(got, want) {
 		t.Fatalf("expected %q, got %q", want, got)
 	}
 }
 
-func TestRewriteBuildOutput_MissingDashO_Errors(t *testing.T) {
-	_, err := RewriteBuildOutput("go build ./cmd/server", "/tmp/xyz/server")
+func TestRewriteBuildOutputFields_MissingDashO_Errors(t *testing.T) {
+	_, err := rewriteBuildOutputFields("go build ./cmd/server", "/tmp/xyz/server")
 	if err == nil {
 		t.Fatalf("expected error for build command missing -o, got nil")
 	}
@@ -192,34 +192,34 @@ func TestRewriteBuildOutput_MissingDashO_Errors(t *testing.T) {
 	}
 }
 
-func TestRewriteBuildOutput_DashOAsLastToken_Errors(t *testing.T) {
-	_, err := RewriteBuildOutput("go build ./cmd/server -o", "/tmp/xyz/server")
+func TestRewriteBuildOutputFields_DashOAsLastToken_Errors(t *testing.T) {
+	_, err := rewriteBuildOutputFields("go build ./cmd/server -o", "/tmp/xyz/server")
 	if err == nil {
 		t.Fatalf("expected error when -o has no following path token, got nil")
 	}
 }
 
-func TestRewriteBuildOutput_EqualsForm_NotTreatedAsDashO(t *testing.T) {
+func TestRewriteBuildOutputFields_EqualsForm_NotTreatedAsDashO(t *testing.T) {
 	// "-o=path" is a single token, not the "-o <path>" token pair
-	// RewriteBuildOutput requires — must NOT be silently accepted; must
+	// rewriteBuildOutputFields requires — must NOT be silently accepted; must
 	// hard-error like any other missing -o case, not partially rewrite it.
-	_, err := RewriteBuildOutput("go build -o=build/server ./cmd/server", "/tmp/xyz/server")
+	_, err := rewriteBuildOutputFields("go build -o=build/server ./cmd/server", "/tmp/xyz/server")
 	if err == nil {
 		t.Fatalf("expected error for -o=path (not a token pair), got nil")
 	}
 }
 
-func TestRewriteBuildOutput_LongFlagForm_NotFalselyMatched(t *testing.T) {
+func TestRewriteBuildOutputFields_LongFlagForm_NotFalselyMatched(t *testing.T) {
 	// "--output" contains "-o" only as a substring — must not be matched by
 	// a naive substring search.
-	_, err := RewriteBuildOutput("go build --output build/server ./cmd/server", "/tmp/xyz/server")
+	_, err := rewriteBuildOutputFields("go build --output build/server ./cmd/server", "/tmp/xyz/server")
 	if err == nil {
 		t.Fatalf("expected error — '--output' must not be mistaken for '-o'")
 	}
 }
 
-func TestRewriteBuildOutput_EmptyBuildCommand_Errors(t *testing.T) {
-	_, err := RewriteBuildOutput("", "/tmp/xyz/server")
+func TestRewriteBuildOutputFields_EmptyBuildCommand_Errors(t *testing.T) {
+	_, err := rewriteBuildOutputFields("", "/tmp/xyz/server")
 	if err == nil {
 		t.Fatalf("expected error for empty build command, got nil")
 	}
