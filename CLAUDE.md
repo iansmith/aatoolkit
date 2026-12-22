@@ -1,10 +1,10 @@
 # aatoolkit
 
 aatoolkit is an open, reusable engine for building voice/telephony agents: Twilio media
-streaming, STT + a VAD/turn state machine, an LLM driver, a fact-extraction toolkit, a
-generic runtime Go-policy loader, and a process supervisor. It is the *mechanism*; a
+streaming, STT + a VAD/turn state machine, an LLM driver, a fact-extraction toolkit,
+and a process supervisor. It is the *mechanism*; a
 specific agent supplies its *meaning* (prompts, policy, ontology, identity) by injecting it
-through `driver.Config` + `interp.Load` + the `host.Host` interface. Any number of agents can
+through `driver.Config` + the `host.Host` interface. Any number of agents can
 run on the same engine.
 
 
@@ -12,7 +12,7 @@ run on the same engine.
 
 **aatoolkit is a standalone module: it must not depend on anything outside its own
 module.** Dependencies flow consumer → aatoolkit only, never the reverse — a consuming
-agent injects its meaning through `driver.Config` + `interp.Load` + `host.Host`, but the
+agent injects its meaning through `driver.Config` + `host.Host`, but the
 engine never imports or embeds the consumer. Verify the engine still stands alone with
 `GOWORK=off go build ./...` and `GOWORK=off go test ./...` before committing. Keep the
 engine generic: mechanism here, meaning in the consumer.

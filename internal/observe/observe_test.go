@@ -9,41 +9,6 @@ import (
 
 // --- Identity ---------------------------------------------------------
 
-func TestNewOursIdentity_SpawnedChild_MarkedOurs(t *testing.T) {
-	port := freePort(t)
-	sl := spawnListener(t, port, 0)
-
-	ident, err := observe.NewOursIdentity(sl.cmd)
-	if err != nil {
-		t.Fatalf("NewOursIdentity: %v", err)
-	}
-	if !ident.Ours {
-		t.Errorf("Ours = false, want true for a process we hold the *exec.Cmd for")
-	}
-	if ident.PID != sl.pid {
-		t.Errorf("PID = %d, want %d", ident.PID, sl.pid)
-	}
-	if len(ident.Cmdline) == 0 {
-		t.Errorf("Cmdline is empty, want the fixture's argv")
-	}
-}
-
-func TestNewOursIdentity_NilCmd_Errors(t *testing.T) {
-	if _, err := observe.NewOursIdentity(nil); err == nil {
-		t.Error("NewOursIdentity(nil) succeeded, want error")
-	}
-}
-
-func TestNewOursIdentity_NotStarted_Errors(t *testing.T) {
-	// An *exec.Cmd that has been constructed but never Start()'d has a nil
-	// Process — must be rejected rather than panicking or silently
-	// succeeding.
-	cmd := notStartedCmd(t)
-	if _, err := observe.NewOursIdentity(cmd); err == nil {
-		t.Error("NewOursIdentity(not-started cmd) succeeded, want error")
-	}
-}
-
 func TestNewForeignIdentity_MatchedViaCmdline(t *testing.T) {
 	port := freePort(t)
 	sl := spawnListener(t, port, 0)

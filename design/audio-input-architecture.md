@@ -2,16 +2,14 @@
 
 aatoolkit has **one** audio ingestion path. Both real Twilio and the `twilio-cli`
 fake-Twilio feed identical media frames to the same WebSocket endpoint; the
-server-side sidecars (VAD, STT) take over from there. Local *interactive* input is
-typed-only. There is no second, local-microphone audio path — an earlier one was
+server-side sidecars (VAD, STT) take over from there. There is no second,
+local-microphone audio path — an earlier one was
 removed (see History) precisely so there would be a single VAD and a single STT.
 
 ```
   real phone call ─┐
                    ├─▶ μ-law frames ─▶ /streams ─▶ telephony session ─▶ VAD ─▶ STT ─▶ Turn ─▶ Respond
   twilio-cli ──────┘        (WebSocket)              (Silero sidecar) (whisper sidecar)   (the seam)
-
-  typed line ─▶ stdinSource (driver) ───────────────────────────────────────────▶ Turn ─▶ Respond
 ```
 
 ## The one audio path: frames → `/streams` → sidecars
@@ -32,22 +30,6 @@ So the answer to "how do I get local voice in?" is **run `twilio-cli`** — it s
 mic frames to the same endpoint and gets the same sidecar VAD/STT. Do not add a
 second capture/VAD path.
 
-## Local interactive input: typed only
-
-`driver` keeps a small typed-input seam for the REPL / `/reload` dev loop:
-
-```go
-type Turn struct{ Text, Speaker string } // Speaker empty until speaker-ID lands
-
-type inputSource interface {
-    Next() (Turn, bool, error) // ok=false = end of input (EOF / quit)
-}
-```
-
-`stdinSource` is the one implementation: it reads and trims typed lines. It carries
-no VAD and no audio — it duplicates nothing in the frame path. The seam is currently
-unexported and not yet wired into a production run loop (WIP).
-
 ## History: the removed local-mic path
 
 An earlier local path recorded from the microphone *inside* the driver and ran its
@@ -65,10 +47,3 @@ streams mic frames to `/streams`, so the local mic case is served by the frame
 endpoint, and keeping a second VAD + second STT client violated the one-mechanism
 rule. If local voice input is ever wanted without a full phone call, extend
 `twilio-cli` (or the frame path), not a separate in-driver capture/VAD.
-
-## The convergence seam
-
-Both inputs exist to produce the same thing: a user text `Turn` bound for the
-policy's `Respond`. The frame path yields it via STT through the turn sink; the typed
-path yields it directly from `stdinSource`. Unifying these onto one `Respond` entry
-point is the "Turn seam" work.

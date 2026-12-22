@@ -3,7 +3,6 @@ package twilio_test
 import (
 	"encoding/base64"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/iansmith/aatoolkit/telephony/twilio"
@@ -207,21 +206,6 @@ func TestDecodeFrame_Connected(t *testing.T) {
 	if f.CallSID != "" {
 		t.Fatalf("CallSID should be empty for connected event, got %q", f.CallSID)
 	}
-}
-
-// Error: EncodeDTMF panics with documented message.
-func TestEncodeDTMF_Panics(t *testing.T) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Fatal("EncodeDTMF must panic")
-		}
-		if msg, ok := r.(string); !ok || !strings.Contains(msg, "dtmf encoding not implemented yet") {
-			t.Fatalf("panic message: got %v, want string containing \"dtmf encoding not implemented yet\"", r)
-		}
-	}()
-
-	twilio.EncodeDTMF("MZ123", "5")
 }
 
 // assertJSONString checks that m[key] unmarshaled to the JSON string want.

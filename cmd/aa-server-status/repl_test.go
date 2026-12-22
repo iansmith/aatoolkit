@@ -6,8 +6,6 @@ import (
 	"io"
 	"strings"
 	"testing"
-
-	"github.com/iansmith/aatoolkit/config"
 )
 
 // fakeEngine records calls made against it, for asserting dispatch behavior
@@ -408,8 +406,6 @@ func TestRun_QuitExitsLoop(t *testing.T) {
 		t.Fatalf("expected teardown once on quit, got %d", eng.teardownCalls)
 	}
 }
-
-func testConfigForCompile() config.Config { return config.Config{} } // keeps config import honest pre-impl
 
 // --- kill verb dispatch ---
 

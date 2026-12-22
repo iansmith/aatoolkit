@@ -155,13 +155,6 @@ func (sl *spawnedListener) kill(t *testing.T) {
 	_, _ = sl.cmd.Process.Wait()
 }
 
-// notStartedCmd returns an *exec.Cmd that has been constructed but never
-// Start()'d, so cmd.Process is nil — the shape NewOursIdentity must reject.
-func notStartedCmd(t *testing.T) *exec.Cmd {
-	t.Helper()
-	return exec.Command("true")
-}
-
 // waitForListenSet polls query(rootPID) until wantPort shows up in the
 // returned TreeObservation, or fails the test after timeout. Needed because a
 // freshly spawned process (especially a child spawned by the fixture itself)

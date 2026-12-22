@@ -136,6 +136,12 @@ func (tp *tdProc) forceKill() {
 	_, _ = tp.cmd.Process.Wait()
 }
 
+// portListening reports whether any process on the host currently holds port
+// p in LISTEN state, as listeningPortSet observes it.
+func portListening(port int) bool {
+	return len(listeningPortSet([]int{port})) > 0
+}
+
 // waitForPortFree polls until port has no LISTEN holder (per
 // portListening) or fails the test after timeout.
 func waitForPortFree(t *testing.T, port int, timeout time.Duration) {

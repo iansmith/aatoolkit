@@ -218,58 +218,6 @@ func sourceExecFrom(raw any) (SourceExec, error) {
 	return se, nil
 }
 
-// Warm is an optional request aa-server-status sends once after launching a
-// server, before it starts polling the health gate. It exists for servers
-// whose health endpoint answers before the server can actually do any work:
-// mlx-serve's `/v1/models` lists what is on disk and 200s in milliseconds,
-// while the model itself is only loaded on demand — so without a warm-up the
-// supervisor reports a 30GB model "up" seconds before it can serve anything,
-// and the first real request eats the whole load.
-//
-// A 2xx is the only thing aa-server-status looks at; the response body is
-// discarded. Only once it arrives does the health poll begin.
-//
-// Unlike Health's probe, the method is a real choice (a warm-up is usually a
-// POST carrying a body), so it is honored rather than being documentation.
-type Warm struct {
-	Host   string
-	Port   int
-	Method string
-	Path   string
-	Body   string
-}
-
-// UnmarshalTOML implements toml.Unmarshaler for the string form
-// `warm = "POST /path <body>"`, extending Health's `"METHOD /path"` shorthand
-// with everything after the path taken verbatim as the request body:
-//
-//	warm = 'POST /v1/chat/completions {"model":"m","messages":[],"max_tokens":1}'
-//
-// The body is deliberately an opaque string. aa-server-status neither parses nor
-// validates it — it is whatever that server wants to be asked, and modelling
-// each server's request schema in TOML would buy nothing when the only thing
-// that matters is the status code. Host and port default to the server's own
-// (internal/health.ResolveWarmSpec).
-func (w *Warm) UnmarshalTOML(data any) error {
-	switch v := data.(type) {
-	case string:
-		method, rest, ok := strings.Cut(strings.TrimSpace(v), " ")
-		if !ok || rest == "" {
-			return fmt.Errorf(`warm: string form must be "METHOD /path [body]", got %q`, v)
-		}
-		path, body, _ := strings.Cut(rest, " ")
-		if !strings.HasPrefix(path, "/") {
-			return fmt.Errorf(`warm: path must start with "/", got %q in %q`, path, v)
-		}
-		w.Method = strings.ToUpper(method)
-		w.Path = path
-		w.Body = strings.TrimSpace(body)
-		return nil
-	default:
-		return fmt.Errorf("warm: expected a \"METHOD /path [body]\" string, got %T", data)
-	}
-}
-
 // Server is one [[server]] entry — the schema is a union of all four
 // server-type shapes; Validate enforces per-type required fields.
 // PromptSpec makes a server's launch arguments and environment an interactive
@@ -322,15 +270,6 @@ type Server struct {
 	// mlx
 	Model string `toml:"model"`
 
-	// mlx, optional: a Gemma-4-style assistant drafter checkpoint path for
-	// speculative decoding (mlx-serve's --drafter DIR|none — see
-	// https://github.com/ddalcu/mlx-serve). Empty (the zero value) means
-	// "no drafter" — MLXCommand appends no --drafter flag, the launch
-	// invocation is unchanged from before this field existed. mlx-serve's
-	// model-agnostic PLD speculative decoding runs regardless of this
-	// field (it's on by default, unrelated to --drafter).
-	Drafter string `toml:"drafter"`
-
 	// python
 	Venv     string   `toml:"venv"`
 	Entry    string   `toml:"entry"`
@@ -370,11 +309,6 @@ type Server struct {
 	TeardownArgs []string `toml:"teardown_args"`
 
 	Health Health `toml:"health"`
-
-	// Warm is an optional request fired once after launch and before the
-	// health gate opens. Empty Path (the zero value) means "no warm-up" --
-	// the health poll starts immediately, as it always has.
-	Warm Warm `toml:"warm"`
 
 	Env map[string]string `toml:"env"`
 
