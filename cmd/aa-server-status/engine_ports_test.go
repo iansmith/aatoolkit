@@ -1,12 +1,14 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -271,4 +273,59 @@ func recordingServer(t *testing.T, order *[]string, mu *sync.Mutex, fail map[str
 		t.Fatalf("bad test server port %q: %v", p, err)
 	}
 	return h, n
+}
+
+// TestPollReady_HealthAndPortsShareOneReadyTimeout: ready_timeout bounds the
+// health poll and the port check together. Health turns ready at 3/4 of the
+// budget and the declared port never appears, so pollReady must give up at
+// about one budget; a fresh budget for the port check would take 1.75. The
+// budget is large so that a slow probe on a busy machine fits in the margin.
+func TestPollReady_HealthAndPortsShareOneReadyTimeout(t *testing.T) {
+	const budget = 8 * time.Second
+
+	start := time.Now()
+	var healthy atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if time.Since(start) < budget*3/4 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		healthy.Store(true)
+	}))
+	t.Cleanup(srv.Close)
+	addr := srv.Listener.Addr().(*net.TCPAddr)
+
+	cmd := exec.Command("sleep", "30") // runs, binds nothing
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("starting harmless subprocess: %v", err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+
+	sup := testSupervisor(t)
+	sup.ReadyTimeout = config.Duration{Duration: budget}
+	sup.PollInterval = config.Duration{Duration: 100 * time.Millisecond}
+	eng := NewEngine(config.Config{Supervisor: sup}, nil, nil)
+
+	missing := freeTestPort(t)
+	s := config.Server{
+		Name:    "svc",
+		Type:    config.TypeExec,
+		Enabled: true,
+		Host:    addr.IP.String(),
+		Listens: []int{missing},
+		Health:  config.Health{Path: "/healthz", Port: addr.Port},
+	}
+
+	err := eng.pollReady(s, &lifecycle.Process{Cmd: cmd, LogPath: "shared.log"})
+	elapsed := time.Since(start)
+
+	if !healthy.Load() {
+		t.Fatalf("health never turned ready, so the port check did not get a late start: %v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), strconv.Itoa(missing)) {
+		t.Fatalf("expected an error naming the missing port %d, got: %v", missing, err)
+	}
+	if elapsed > budget*11/8 {
+		t.Errorf("pollReady took %s against a ready_timeout of %s: health and the port check are not sharing it", elapsed, budget)
+	}
 }
