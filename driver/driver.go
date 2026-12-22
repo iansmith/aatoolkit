@@ -96,8 +96,8 @@ type Host struct {
 // Config is what an agent supplies to stand up a driver: its LLM tiers, TTS
 // transport, and a system-prompt provider. The engine holds none of this by
 // default — a different agent (with its own prompt, tiers, policy) constructs its
-// own Config. Prompt is called every turn; use FilePrompt for a hot-reloading file
-// or supply any func() string (embed, remote, constant).
+// own Config. Prompt is called every turn and may be any func() string (file,
+// embed, remote, constant).
 type Config struct {
 	Tiers  map[string]Tier
 	TTS    TTSConfig
@@ -1017,73 +1017,6 @@ func padWAVSilence(wav []byte) []byte {
 }
 
 // ---------------------------------------------------------------------------
-// driver: the system prompt file. Durable host state (survives /reload). Each
-// turn does a cheap stat; the file is read only when its mtime has changed. On
-// any I/O error the last good value is kept (or the built-in default if the
-// file was never successfully read).
-// ---------------------------------------------------------------------------
-
-// FilePrompt returns a system-prompt provider (Config.Prompt) that reads path and
-// hot-reloads it when the file's mtime changes, falling back to defaultText (or the
-// last good load) if the file can't be read. Agents that don't want a file can pass
-// any func() string to Config.Prompt instead.
-func FilePrompt(path, defaultText string) func() string {
-	return (&promptFile{path: path, def: defaultText}).get
-}
-
-type promptFile struct {
-	path    string
-	def     string // fallback when the file has never loaded
-	mu      sync.Mutex
-	modt    time.Time
-	text    string
-	loaded  bool
-	lastErr string // last error message reported, so we don't repeat it each turn
-}
-
-func (p *promptFile) get() string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	fi, err := os.Stat(p.path)
-	if err != nil {
-		return p.fail(err)
-	}
-	if p.loaded && fi.ModTime().Equal(p.modt) {
-		return p.text // unchanged since last read — no re-read
-	}
-	b, err := os.ReadFile(p.path)
-	if err != nil {
-		return p.fail(err)
-	}
-	p.text = strings.TrimSpace(string(b))
-	p.modt = fi.ModTime()
-	p.loaded = true
-	p.lastErr = "" // recovered — let a future failure report itself again
-	return p.text
-}
-
-// fail tells the user on the terminal that a system-prompt load was attempted
-// and failed, then returns the best available fallback (the last good prompt if
-// we ever loaded one, else the built-in default). The message is printed only
-// when it differs from the last one reported, so a persistent failure doesn't
-// repeat every turn.
-func (p *promptFile) fail(err error) string {
-	msg := fmt.Sprintf("system prompt: attempted to load %q, failed: %v", p.path, err)
-	if msg != p.lastErr {
-		p.lastErr = msg
-		fallback := "built-in default prompt"
-		if p.loaded {
-			fallback = "last successfully loaded prompt"
-		}
-		fmt.Fprintf(os.Stderr, "%s — using %s\n", msg, fallback)
-	}
-	if p.loaded {
-		return p.text
-	}
-	return p.def
-}
-
-// ---------------------------------------------------------------------------
 // driver: env + flag helpers.
 // ---------------------------------------------------------------------------
 
@@ -1092,15 +1025,6 @@ func EnvOr(k, def string) string {
 		return v
 	}
 	return def
-}
-
-// EnvBool reads a boolean-ish env var: "1"/"true"/"yes"/"on" (any case) is true.
-func EnvBool(k string) bool {
-	switch strings.ToLower(os.Getenv(k)) {
-	case "1", "true", "yes", "on":
-		return true
-	}
-	return false
 }
 
 // EnvFloatOr reads a float env var, falling back to def when unset or unparseable.
