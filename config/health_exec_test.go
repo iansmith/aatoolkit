@@ -158,14 +158,6 @@ func TestValidate_HealthExactlyOneForm(t *testing.T) {
 			}),
 			mustName: []string{"port"},
 		},
-		{
-			name: "exec with warm",
-			why:  "a warm-up is an HTTP POST to the server's own port, which a server declaring an exec check does not answer — a launch-time failure caught at read time instead",
-			server: execServer(func(s *Server) {
-				s.Warm = Warm{Method: "POST", Path: "/warm"}
-			}),
-			mustName: []string{"warm", "exec"},
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Validate(Config{Servers: []Server{tc.server}})

@@ -62,7 +62,7 @@ The REPL path is completely unchanged when `--auto` is absent: same prompt, same
 | `dead` | same as `down`, **plus** kill the strays too |
 | `build` | rebuild all `source` servers; restart those that were running (see §5) |
 | `<name> build` | rebuild one source server (`build` on a non-source server → loud error) |
-| `<name> bounce` | imperative down-then-up for one server, composing `<name> down` and `<name> up` through their exact code paths. No bare `bounce`: cycling the whole fleet is a materially different risk (long warm-ups, externally-facing ports) than any other bare verb, and is deliberately not offered |
+| `<name> bounce` | imperative down-then-up for one server, composing `<name> down` and `<name> up` through their exact code paths. No bare `bounce`: cycling the whole fleet is a materially different risk (long start-ups, externally-facing ports) than any other bare verb, and is deliberately not offered |
 | `logs <name>` | point at the current `build/logs/<name>-<ts>.log` |
 | `details <name>` | everything known about a server, incl. log path — **deferred** |
 | `help` | command help |
@@ -134,7 +134,7 @@ The check takes one of two forms, and every server declares exactly one:
 
 The exec form exists because a datastore, queue, or cache does not speak HTTP, so no path can be supplied for it truthfully. Inventing one (`health = { path = "/" }`) yields a check that fails forever, which is worse than no check: it teaches an operator to ignore the one indicator meant to mean something, and it will mask a real outage of that server later.
 
-**Why exec and not a TCP connect.** A TCP check is protocol-agnostic and trivial, but it is *optimistic* — postgres binds and accepts connections before it can serve queries, most visibly on first run while `initdb` builds the cluster — so it reports ready while every query still fails. That is the same failure `warm` (§7.1) already exists to prevent for HTTP servers, where the endpoint answers before the model behind it can. An exec probe generalises the fix past HTTP: the probe program issues a real request, and the protocol knowledge lives in that program rather than in the supervisor, which only ever runs a command and reads a status code.
+**Why exec and not a TCP connect.** A TCP check is protocol-agnostic and trivial, but it is *optimistic* — postgres binds and accepts connections before it can serve queries, most visibly on first run while `initdb` builds the cluster — so it reports ready while every query still fails. An exec probe avoids it: the probe program issues a real request, and the protocol knowledge lives in that program rather than in the supervisor, which only ever runs a command and reads a status code.
 
 **Bounded, and never silent.** The probe is killed at `health_timeout`, and its output pipes are given the same budget again to drain — a probe process can exit promptly while a child it spawned still holds them, which would otherwise hang the supervisor one level down from where it was looking. A failing probe's combined stdout and stderr travels with the ready-timeout error, because the probe is a separate process and the supervised server's own log never sees it.
 
@@ -206,7 +206,7 @@ There was once a second, gitignored `aa-server-status.local.toml`, deep-merged o
 
 **Strict decode:** unknown/misspelled keys are a **hard error**. Structural validation (all hard-exit): duplicate server names; port collisions across `{port} ∪ listens` sets; per-type required fields (mlx→`model`; python→`venv`+`entry`+`packages`; source→`build`+`binary`; exec→`command`; all need a health spec + at least one port); `health.port` must be a member of that server's declared port set.
 
-**Exactly one health form.** A server declaring neither `health.path` nor `health.exec` is rejected — health stays mandatory, and the error names both alternatives so the operator adding a non-HTTP dependency is not left guessing that exec exists. A server declaring *both* is rejected as ambiguous rather than resolved by precedence: a precedence rule would silently ignore one of the two things the operator wrote, which is config that looks like it works. `health.host` and `health.port` alongside `health.exec` are rejected for the same reason — they cannot reach a command. So is `warm`: a warm-up is an HTTP request to the server's own port (§7.1), which a server declaring an exec check by definition does not answer, and for that form the probe program is already where a real request belongs.
+**Exactly one health form.** A server declaring neither `health.path` nor `health.exec` is rejected — health stays mandatory, and the error names both alternatives so the operator adding a non-HTTP dependency is not left guessing that exec exists. A server declaring *both* is rejected as ambiguous rather than resolved by precedence: a precedence rule would silently ignore one of the two things the operator wrote, which is config that looks like it works. `health.host` and `health.port` alongside `health.exec` are rejected for the same reason — they cannot reach a command.
 
 ### 7.1 Schema
 

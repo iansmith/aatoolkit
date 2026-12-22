@@ -148,13 +148,6 @@ func validateHealth(s Server) error {
 		if s.Health.Port != 0 {
 			return fmt.Errorf("server %q: health.port has no meaning for an exec check — remove it", s.Name)
 		}
-		// A warm-up is an HTTP request to the server's own port, so declaring
-		// one on a server that does not speak HTTP is a launch-time failure
-		// waiting to happen — caught here instead, per §6.5.
-		if s.Warm.Path != "" {
-			return fmt.Errorf(
-				"server %q: warm is an HTTP request, so it cannot be combined with an exec health check — the probe program is where a real request belongs", s.Name)
-		}
 		if s.Health.Source.Declared() {
 			if err := validateSourceExec(s); err != nil {
 				return err

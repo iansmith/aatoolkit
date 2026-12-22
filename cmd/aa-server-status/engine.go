@@ -815,64 +815,20 @@ func (e *RealEngine) launch(s config.Server) (*lifecycle.Process, error) {
 	}
 }
 
-// warmUp sends s's configured warm-up request, if it declares one, and does
-// not return until it answers 2xx (or the ready-timeout elapses).
+// pollReady polls s's health endpoint (if it declares one) and then verifies
+// its exact listen-set, until it is ready or its resolved ready-timeout
+// elapses. ready_timeout bounds both together, not each.
 //
-// This runs before the health gate, not after: a server that needs a warm-up
-// is one whose health endpoint answers before it can do any work, so polling
-// health first would report ready and let the first real caller pay the cost
-// the warm-up exists to absorb. A server with no warm key skips straight to
-// health, exactly as before.
-func (e *RealEngine) warmUp(s config.Server, proc *lifecycle.Process, budget time.Duration) error {
-	if s.Warm.Path == "" {
-		return nil
-	}
-	_, err := health.Warm(context.Background(), health.WarmConfig{
-		Spec:         health.ResolveWarmSpec(s.Warm, s.Host, s.Port),
-		PollInterval: resolvePollInterval(e.config().Supervisor),
-		Timeout:      budget,
-		ServerName:   s.Name,
-		LogPath:      proc.LogPath,
-	})
-	return err
-}
-
-// pollReady warms s up (if it declares a warm-up), polls its health endpoint
-// (if it declares one), and finally verifies its exact listen-set, until it
-// is ready or its resolved ready-timeout elapses.
-//
-// ready_timeout bounds all three together, not each. It is the answer to "how
-// long may this server take to become ready", and a server does not become
-// ready twice: giving each stage the full budget would let a server declaring
-// 180s take 540s before `up` reports anything, which is neither what the knob
-// says nor what an operator watching a REPL would assume.
-//
-// The port verdict always wins when it has one to render — not only on the
-// path where warm-up and health both succeed. If warm-up or health fails
-// first, that looks identical from the port check's point of view to health
-// never having been declared at all: either way, ports have to be observed to
-// know whether the declared set ever appeared. A warm-up or health failure
-// that turns out to be caused by a declared port never binding — the server
-// never started listening, so nothing it needed to warm up or answer health
-// checks on was ever there — should be reported as the missing port, not as
-// "did not become healthy", which sends an operator looking at the wrong
-// layer. Both early-return sites below route through pollPortsVerdict, which
-// renders the same pollPortsReady call the unconditional tail path always
-// made and lets it override the stage error; the stage error survives only
-// when the ports are fine or there is no live child to observe.
+// The port verdict wins when it has one to render, also after a health
+// failure: a health failure caused by a declared port never binding should be
+// reported as the missing port, not as "did not become healthy", which sends
+// an operator looking at the wrong layer. Both exits route through
+// pollPortsVerdict.
 func (e *RealEngine) pollReady(s config.Server, proc *lifecycle.Process) error {
 	sup := e.config().Supervisor
 	deadline := time.Now().Add(resolveReadyTimeout(s, sup))
 
-	if err := e.warmUp(s, proc, time.Until(deadline)); err != nil {
-		return e.pollPortsVerdict(s, proc, deadline, err)
-	}
-
 	if s.Health.Declared() {
-		// Whatever the warm-up did not spend. A warm-up that used the whole
-		// budget leaves a non-positive remainder; PollReady always attempts one
-		// probe regardless, so the server still gets a chance to answer rather
-		// than failing on arithmetic alone.
 		spec := health.ResolveSpec(s.Health, s.Host, s.Port)
 		cfg := health.PollConfig{
 			Spec:         spec,
@@ -892,26 +848,22 @@ func (e *RealEngine) pollReady(s config.Server, proc *lifecycle.Process) error {
 	return e.pollPortsVerdict(s, proc, deadline, nil)
 }
 
-// pollPortsVerdict is the single decision point pollReady's three exits — the
-// warm-up early return, the health early return, and the unconditional tail
-// — all route through, so the port verdict is rendered the same way and can
-// win the same way regardless of which stage failed or how much of the
-// shared budget it spent getting there.
+// pollPortsVerdict is the single decision point pollReady's exits — the health
+// early return and the unconditional tail — both route through, so the port
+// verdict is rendered and can win the same way.
 //
-// stageErr is the fallback: the error of whichever stage failed first
-// (warm-up or health), or nil on the path where both succeeded (or were
-// never declared). It is what pollPortsVerdict returns when pollPortsReady
-// has nothing to say — either because the exact-listen-set check itself
-// passes, so the failure genuinely was the earlier stage's and not a missing
-// port, or because there is no live PID to check against at all.
+// stageErr is the fallback: the health error, or nil when health succeeded (or
+// was never declared). It is what pollPortsVerdict returns when pollPortsReady
+// has nothing to say — either because the exact-listen-set check passes, so the
+// failure really was health's and not a missing port, or because there is no
+// live PID to check against.
 //
 // No process handle means there is no tree to observe — the same judgement
-// pidOf makes about the same state, and not a new error on top of stageErr. The three real launch paths cannot reach it: launch() returns an
-// error if the child never started and upOne returns on that before
-// pollReady runs, so a pid exists by construction here. It is reachable only
-// from a unit test that fabricates a Process to exercise the warm-up and
-// health stages without a subprocess (warm_order_test.go). Deciding it here
-// keeps pollPortsReady itself unconditional: given a pid, it verifies.
+// pidOf makes about the same state. The real launch paths cannot reach it:
+// launch() returns an error if the child never started and upOne returns on
+// that before pollReady runs. It is reachable only from a unit test that
+// fabricates a Process. Deciding it here keeps pollPortsReady itself
+// unconditional: given a pid, it verifies.
 func (e *RealEngine) pollPortsVerdict(s config.Server, proc *lifecycle.Process, deadline time.Time, stageErr error) error {
 	pid, ok := pidOf(proc)
 	if !ok {
@@ -933,14 +885,14 @@ func (e *RealEngine) pollPortsVerdict(s config.Server, proc *lifecycle.Process, 
 // and registered, so its log survives for inspection and `down` can still
 // tear it down.
 //
-// Why this runs LAST, after warm-up and health, rather than first:
+// Why this runs LAST, after health, rather than first:
 // ports appear asynchronously after exec, so this stage has to poll — and
-// warm-up and health already absorb that wait, because both are HTTP requests
-// against a declared port and neither can answer until the tree is listening.
+// health already absorbs that wait: an HTTP check is a request against a
+// declared port and cannot answer until the tree is listening.
 // Running last therefore costs nothing in the common case: by the time health
 // has returned 2xx the ports are necessarily bound, the first probe here
 // succeeds, and no polling happens at all. Running it first would serialize a
-// wait the later stages were going to perform anyway, adding its full duration
+// wait the health stage was going to perform anyway, adding its full duration
 // to every successful `up`.
 //
 // Why it runs even when no health check is declared: that is the case it is
@@ -949,14 +901,10 @@ func (e *RealEngine) pollPortsVerdict(s config.Server, proc *lifecycle.Process, 
 // Health.Declared() would skip the check for precisely the servers with
 // nothing else watching them.
 //
-// It runs, too, when warm-up or health has already failed — the only caller
-// of this function is pollPortsVerdict, invoked from both of pollReady's
-// early-return sites as well as its unconditional tail. A warm-up
-// or health failure caused by a declared port never binding looks, from
-// here, exactly like the "no health declared" case above: either way this is
-// the only stage that can tell the difference between "the server is merely
-// slow" and "the server never bound what it declared". Skipping the check on
-// an earlier stage's error would leave exactly that distinction unreported.
+// It runs, too, when health has already failed. A health failure caused by a
+// declared port never binding looks, from here, exactly like the "no health
+// declared" case above: either way this is the only stage that can tell "the
+// server is merely slow" from "the server never bound what it declared".
 func (e *RealEngine) pollPortsReady(s config.Server, pid int32, budget time.Duration) error {
 	declared := lifecycle.DeclaredPorts(s)
 	if len(declared) == 0 {
@@ -1135,7 +1083,7 @@ func (e *RealEngine) Dead(name string) error {
 //
 // A named target is required. Every other bare verb acts on the whole
 // fleet, but cycling every enabled server is a materially different risk
-// (long warm-ups, externally-facing ports) than any of them, so it is
+// (long start-ups, externally-facing ports) than any of them, so it is
 // refused here rather than silently inherited from Down/Up's own
 // empty-name fleet semantics.
 func (e *RealEngine) Bounce(name string) error {
