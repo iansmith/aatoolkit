@@ -19,18 +19,16 @@ go get github.com/iansmith/aatoolkit
 | **Speech-to-speech relay** | `telephony/realtime`, `telephony/twilio` | Bridges a phone call to any OpenAI-Realtime-compatible voice backend, with no transcoding. See [below](#speech-to-speech). |
 | **Speech pipeline** | `telephony` | Silero VAD, an STT router, and a turn-taking state machine that decides when the caller is done — with tunable silence/utterance/turn caps. |
 | **LLM driver** | `driver`, `host` | OpenAI-compatible LLM client with tiered models and streaming, an OpenTelemetry span per model request (see [Tracing](#tracing)), TTS synthesis and a serial speech queue, health and Twilio HTTP servers. |
-| **Hot-reloadable policy** | `interp` | Loads agent policy written in plain Go at runtime (via [yaegi](https://github.com/traefik/yaegi)) against a host interface you choose. Change behavior without rebuilding or redeploying the engine. |
 | **Fact extraction** | `extract` | Wire contract for an entity-extraction sidecar (e.g. GLiNER), for turning conversation into stored facts. |
 | **Process supervisor** | `cmd/aa-server-status` | Launches, health-checks, and tears down the engine and its model sidecars from one TOML config; interactive REPL or `--auto up\|down` for systemd. |
 | **Test tooling** | `telephony` replay, `cmd/probeset`, `cmd/twilio-cli` | Replay recorded calls through the turn-taking logic, record per-decision event logs, and drive a local server as if it were Twilio — voice or SMS, no account or phone needed. |
 
 ## How an agent plugs in
 
-The engine never imports the agent. The agent injects itself through three seams:
+The engine never imports the agent. The agent plugs in through two seams:
 
 1. **`driver.Config`** — model tiers, TTS transport, and a system-prompt provider.
-2. **`interp.Load`** — the directory of Go policy source to interpret, plus the symbols it may import.
-3. **`host.Host`** — the interface the interpreted policy calls back into (LLM transport by tier).
+2. **`host.Host`** — the interface the agent's policy code calls (LLM transport by tier).
 
 Dependencies flow one way: agent → `aatoolkit`, never the reverse.
 
@@ -127,15 +125,13 @@ driver.StartTwilioServer(addr, srv, driver.WithHandlerWrapper(
   outlives the handler must run under `context.WithoutCancel(ctx)`, which keeps the span and
   drops the cancellation; under the raw ctx it fails with `context.Canceled`. The same holds for
   a `UserContextCtx` provider handed that ctx.
-- **Interpreted policies.** (R1) Change nothing in the policy or its `interp.Inject`: hand it
+- **Adopting the ctx forms.** (R1) Change nothing in code that takes a `host.Host`: hand it
   `h.WithContext(ctx)` wherever it is handed `h` today; its `Send`, `SendStream` and `Context`
-  then run under `ctx`. (R2) Give the policy entrypoint a ctx parameter, inject
-  `"ContextSender": reflect.ValueOf((*host.ContextSender)(nil))` and
-  `"ContextBuilder": reflect.ValueOf((*host.ContextBuilder)(nil))` beside `"Host"` for the host
-  package, and build and send with
+  then run under `ctx`. (R2) Give the function a ctx parameter, and build and send with
   `if cb, ok := h.(host.ContextBuilder); ok { window = cb.ContextFor(ctx, q) } else { window = h.Context(q) }` and
-  `if cs, ok := h.(host.ContextSender); ok { cs.SendStreamContext(ctx, ...) }`. An interface
-  the policy declares itself cannot stand in for the injected one.
+  `if cs, ok := h.(host.ContextSender); ok { cs.SendStreamContext(ctx, ...) }`. If the code is
+  interpreted, expose `host.ContextSender` and `host.ContextBuilder` to the interpreter beside
+  `host.Host`: an interface the interpreted code declares itself cannot stand in for them.
 - **Webhook spans.** `WithHandlerWrapper` wraps each Twilio route (`/webhook`, `/streams`,
   `/sms/inbound`, `/sms/status`) before it is mounted. On `/streams` the writer passed on must
   keep `http.Hijacker` (otelhttp's does), or the upgrade fails with 501. The wrapper runs
