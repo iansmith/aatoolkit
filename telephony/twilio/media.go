@@ -40,11 +40,7 @@ var mediaPath = regexp.MustCompile(`^(/2010-04-01/Accounts/([A-Za-z0-9]+)/Messag
 // account's credentials from going anywhere but the provider: a URL on another
 // host, or under another account, is refused before a request is built.
 func (c *RESTClient) mediaResource(mediaURL string) (*url.URL, error) {
-	base := c.BaseURL
-	if base == "" {
-		base = defaultBaseURL
-	}
-	b, err := url.Parse(base)
+	b, err := url.Parse(c.baseURL())
 	if err != nil {
 		return nil, fmt.Errorf("twilio: parse base URL: %w", err)
 	}
@@ -94,9 +90,8 @@ func (c *RESTClient) FetchMedia(ctx context.Context, mediaURL string, maxBytes i
 	if err != nil {
 		return nil, "", fmt.Errorf("twilio: build request: %w", err)
 	}
-	req.SetBasicAuth(c.KeySID, c.KeySecret)
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.send(req)
 	if err != nil {
 		return nil, "", fmt.Errorf("twilio: fetch media: %w", err)
 	}
@@ -143,9 +138,8 @@ func (c *RESTClient) DeleteMedia(ctx context.Context, mediaURL string) error {
 	if err != nil {
 		return fmt.Errorf("twilio: build request: %w", err)
 	}
-	req.SetBasicAuth(c.KeySID, c.KeySecret)
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.send(req)
 	if err != nil {
 		return fmt.Errorf("twilio: delete media: %w", err)
 	}
