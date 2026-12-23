@@ -17,7 +17,7 @@ go get github.com/iansmith/aatoolkit
 |---|---|---|
 | **Telephony** | `telephony/twilio` | Twilio voice webhooks, signature validation, Media Streams over WebSocket, inbound SMS and outbound SMS via the REST API. |
 | **Speech-to-speech relay** | `telephony/realtime`, `telephony/twilio` | Bridges a phone call to any OpenAI-Realtime-compatible voice backend, with no transcoding. See [below](#speech-to-speech). |
-| **LLM driver** | `driver`, `host` | OpenAI-compatible LLM client with tiered models and streaming, an OpenTelemetry span per model request (see [Tracing](#tracing)), TTS synthesis and a serial speech queue, health and Twilio HTTP servers. |
+| **LLM driver** | `driver`, `host` | OpenAI-compatible LLM client with tiered models and streaming, an OpenTelemetry span per model request (see [Tracing](#tracing)), health and Twilio HTTP servers. |
 | **Process supervisor** | `cmd/aa-server-status` | Launches, health-checks, and tears down the engine and its model sidecars from one TOML config; interactive REPL or `--auto up\|down` for systemd. |
 | **Test tooling** | `cmd/twilio-cli` | Drive a local server as if it were Twilio — voice or SMS, no account or phone needed. |
 
@@ -25,7 +25,7 @@ go get github.com/iansmith/aatoolkit
 
 The engine never imports the agent. The agent plugs in through two seams:
 
-1. **`driver.Config`** — model tiers, TTS transport, and a system-prompt provider.
+1. **`driver.Config`** — model tiers and a system-prompt provider.
 2. **`host.Host`** — the interface the agent's policy code calls (LLM transport by tier).
 
 Dependencies flow one way: agent → `aatoolkit`, never the reverse.

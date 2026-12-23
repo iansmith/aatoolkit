@@ -8,28 +8,6 @@ import (
 	"testing"
 )
 
-// A long clip (well over the short-clip floor) must STILL get a trailing
-// silence pad — the bug was that long clips were returned unchanged, so afplay
-// clipped the final word ("recommendations" → "recommen"). Short clips are
-// additionally floored up to minSeconds.
-func TestPadWAVSilenceAlwaysAppendsTail(t *testing.T) {
-	const byteRate = 16000 * 2 // buildWAV16kMono: 16kHz mono 16-bit PCM
-
-	longPCM := make([]byte, 5*byteRate) // 5s — already past the 4s floor
-	long := buildWAV16kMono(longPCM)
-	before, _ := wavData(long)
-	after, _ := wavData(padWAVSilence(long))
-	if grew := len(after) - len(before); grew < byteRate*3/4 {
-		t.Fatalf("long clip gained %d bytes of tail, want ~%d (~1s of silence)", grew, byteRate)
-	}
-
-	shortPCM := make([]byte, byteRate/2) // 0.5s
-	short := buildWAV16kMono(shortPCM)
-	if sp, _ := wavData(padWAVSilence(short)); len(sp) < 4*byteRate {
-		t.Fatalf("short clip data = %d bytes, want >= %d (4s floor)", len(sp), 4*byteRate)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Phase 0 — Send() streaming
 // ---------------------------------------------------------------------------

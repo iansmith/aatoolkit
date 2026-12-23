@@ -2,7 +2,7 @@ package driver
 
 import "testing"
 
-// segmentAccumulator is the extracted, independently-testable form of the TTS
+// segmentAccumulator is the extracted, independently-testable form of the
 // segmentation rules that used to live only inside SendStream's byte loop:
 // flush at a delimiter (. ? ! , \n) once the buffer has crossed the minimum
 // length, keep the delimiter, never send a pure-whitespace segment, and force
