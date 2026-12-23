@@ -21,7 +21,7 @@ go get github.com/iansmith/aatoolkit
 | **LLM driver** | `driver`, `host` | OpenAI-compatible LLM client with tiered models and streaming, an OpenTelemetry span per model request (see [Tracing](#tracing)), TTS synthesis and a serial speech queue, health and Twilio HTTP servers. |
 | **Fact extraction** | `extract` | Wire contract for an entity-extraction sidecar (e.g. GLiNER), for turning conversation into stored facts. |
 | **Process supervisor** | `cmd/aa-server-status` | Launches, health-checks, and tears down the engine and its model sidecars from one TOML config; interactive REPL or `--auto up\|down` for systemd. |
-| **Test tooling** | `telephony` replay, `cmd/probeset`, `cmd/twilio-cli` | Replay recorded calls through the turn-taking logic, record per-decision event logs, and drive a local server as if it were Twilio — voice or SMS, no account or phone needed. |
+| **Test tooling** | `cmd/twilio-cli` | Drive a local server as if it were Twilio — voice or SMS, no account or phone needed. |
 
 ## How an agent plugs in
 
