@@ -100,6 +100,7 @@ func (e *RealEngine) WatchConfig(path string) {
 // In-flight readers holding an earlier snapshot finish against it coherently;
 // the next reader sees the new one.
 func (e *RealEngine) ReplaceConfig(cfg config.Config) {
+	cfg.Supervisor = cfg.Supervisor.WithDefaults()
 	e.cfg.Store(&cfg)
 }
 

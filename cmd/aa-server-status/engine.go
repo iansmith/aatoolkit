@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -64,6 +63,7 @@ type RealEngine struct {
 // supervisor that hasn't reconciled anything yet.
 func NewEngine(cfg config.Config, promptIn *bufio.Reader, promptOut io.Writer) *RealEngine {
 	e := &RealEngine{procs: make(map[string]*lifecycle.Process), promptIn: promptIn, promptOut: promptOut}
+	cfg.Supervisor = cfg.Supervisor.WithDefaults()
 	e.cfg.Store(&cfg)
 	return e
 }
@@ -173,7 +173,7 @@ func (e *RealEngine) Status() []ServerStatus {
 // statusForLocked computes one server's ServerStatus. Must be called with
 // e.mu held.
 func (e *RealEngine) statusForLocked(s config.Server) ServerStatus {
-	declared := lifecycle.DeclaredPorts(s)
+	declared := s.DeclaredPorts()
 	pid, isOurs := e.ownedPIDLocked(s)
 
 	status := ServerStatus{
@@ -289,7 +289,7 @@ func (e *RealEngine) statusForLocked(s config.Server) ServerStatus {
 	if status.State == StateUp || status.State == StateStray {
 		if s.Health.Declared() {
 			spec := health.ResolveSpec(s.Health, s.Host, s.Port)
-			result := health.Probe(context.Background(), spec, resolveHealthTimeout(e.config().Supervisor))
+			result := health.Probe(context.Background(), spec, e.config().Supervisor.HealthTimeout.Duration)
 			status.Health = result.Rendered
 		}
 	}
@@ -423,28 +423,13 @@ func renderPorts(declared []int, class observe.Result) []PortStatus {
 	return out
 }
 
-func resolveHealthTimeout(sup config.Supervisor) time.Duration {
-	if sup.HealthTimeout.Duration != 0 {
-		return sup.HealthTimeout.Duration
-	}
-	return config.DefaultHealthTimeout
-}
-
+// resolveReadyTimeout is s's own ready timeout when set, else the
+// supervisor's.
 func resolveReadyTimeout(s config.Server, sup config.Supervisor) time.Duration {
 	if s.ReadyTimeout.Duration != 0 {
 		return s.ReadyTimeout.Duration
 	}
-	if sup.ReadyTimeout.Duration != 0 {
-		return sup.ReadyTimeout.Duration
-	}
-	return config.DefaultReadyTimeout
-}
-
-func resolvePollInterval(sup config.Supervisor) time.Duration {
-	if sup.PollInterval.Duration != 0 {
-		return sup.PollInterval.Duration
-	}
-	return config.DefaultPollInterval
+	return sup.ReadyTimeout.Duration
 }
 
 // ============================================================================
@@ -671,7 +656,7 @@ func (e *RealEngine) upOne(s config.Server) verbOutcome {
 		return verbOutcome{Name: s.Name}
 	}
 
-	declared := lifecycle.DeclaredPorts(s)
+	declared := s.DeclaredPorts()
 	if conflict := e.checkPortConflict(s, declared, pid, isOurs); conflict != nil {
 		return verbOutcome{Name: s.Name, Err: conflict}
 	}
@@ -800,19 +785,7 @@ func (e *RealEngine) rebuildIfStale(s config.Server, stop func() error) (outcome
 // launch dispatches to the per-type launcher (internal/lifecycle), using the
 // supervisor's configured log directory.
 func (e *RealEngine) launch(s config.Server) (*lifecycle.Process, error) {
-	logDir := e.config().Supervisor.LogDir
-	switch s.Type {
-	case config.TypeMLX:
-		return lifecycle.LaunchMLX(logDir, s)
-	case config.TypePython:
-		return lifecycle.LaunchPython(logDir, s)
-	case config.TypeExec:
-		return lifecycle.LaunchExec(logDir, s)
-	case config.TypeSource:
-		return lifecycle.LaunchSource(logDir, s)
-	default:
-		return nil, fmt.Errorf("server %q: unknown type %q", s.Name, s.Type)
-	}
+	return lifecycle.LaunchServer(e.config().Supervisor.LogDir, s)
 }
 
 // pollReady polls s's health endpoint (if it declares one) and then verifies
@@ -832,8 +805,8 @@ func (e *RealEngine) pollReady(s config.Server, proc *lifecycle.Process) error {
 		spec := health.ResolveSpec(s.Health, s.Host, s.Port)
 		cfg := health.PollConfig{
 			Spec:         spec,
-			ProbeTimeout: resolveHealthTimeout(sup),
-			PollInterval: resolvePollInterval(sup),
+			ProbeTimeout: sup.HealthTimeout.Duration,
+			PollInterval: sup.PollInterval.Duration,
 			ReadyTimeout: time.Until(deadline),
 			ServerName:   s.Name,
 			LogPath:      proc.LogPath,
@@ -906,13 +879,13 @@ func (e *RealEngine) pollPortsVerdict(s config.Server, proc *lifecycle.Process, 
 // declared" case above: either way this is the only stage that can tell "the
 // server is merely slow" from "the server never bound what it declared".
 func (e *RealEngine) pollPortsReady(s config.Server, pid int32, budget time.Duration) error {
-	declared := lifecycle.DeclaredPorts(s)
+	declared := s.DeclaredPorts()
 	if len(declared) == 0 {
 		return nil
 	}
 
 	deadline := time.Now().Add(budget)
-	interval := resolvePollInterval(e.config().Supervisor)
+	interval := e.config().Supervisor.PollInterval.Duration
 
 	var (
 		class  observe.Result
@@ -948,7 +921,7 @@ func (e *RealEngine) pollPortsReady(s config.Server, pid int32, budget time.Dura
 		}
 		// Never sleep less than the probe itself took, so this loop cannot
 		// exceed a 50% duty cycle however the interval is configured.
-		// resolvePollInterval is tuned for health.PollReady's local HTTP
+		// The configured poll interval is tuned for health.PollReady's local HTTP
 		// round-trip; a TreeListenSet probe is far more expensive — on darwin
 		// gopsutil has no connections-by-pid syscall and shells out to `lsof`
 		// once per process in the tree, measured at ~100ms for a single-process
@@ -1154,7 +1127,7 @@ func (e *RealEngine) observedRunningPID(s config.Server) (pid int32, isOurs bool
 		return ownPID, true, true
 	}
 
-	declared := lifecycle.DeclaredPorts(s)
+	declared := s.DeclaredPorts()
 	holders, err := observe.SystemListenSet()
 	if err != nil {
 		return 0, false, false
@@ -1181,7 +1154,7 @@ func (e *RealEngine) downOne(name string) verbOutcome {
 	e.mu.Unlock()
 	if !isOurs {
 		if s.Detached {
-			if err := e.teardownDetached(s); err != nil {
+			if err := lifecycle.TeardownDetached(s, lifecycle.ResolveGracePeriod(s, e.config().Supervisor)); err != nil {
 				return verbOutcome{Name: name, Err: err}
 			}
 			return verbOutcome{Name: name}
@@ -1228,7 +1201,7 @@ func (e *RealEngine) teardownOne(s config.Server) error {
 		return nil
 	}
 	if s.Detached {
-		return e.teardownDetached(s)
+		return lifecycle.TeardownDetached(s, lifecycle.ResolveGracePeriod(s, e.config().Supervisor))
 	}
 	return e.teardownPID(s, pid)
 }
@@ -1237,53 +1210,12 @@ func (e *RealEngine) teardownPID(s config.Server, pid int32) error {
 	target := lifecycle.Target{
 		Name:   s.Name,
 		PID:    pid,
-		Ports:  lifecycle.DeclaredPorts(s),
+		Ports:  s.DeclaredPorts(),
 		Health: health.SpecFor(s),
 	}
 	grace := lifecycle.ResolveGracePeriod(s, e.config().Supervisor)
 	_, err := lifecycle.Teardown(context.Background(), target, grace)
 	return err
-}
-
-// teardownDetached runs the server's teardown command (command + teardown_args)
-// and waits for the declared ports to be free. Used for detached servers like
-// docker compose, where the launched process has already exited and the
-// external service must be stopped by its own control command.
-func (e *RealEngine) teardownDetached(s config.Server) error {
-	cmd := exec.Command(s.Command, s.TeardownArgs...)
-	if s.Dir != "" {
-		cmd.Dir = s.Dir
-	}
-	cmd.Env = os.Environ()
-	for k, v := range s.Env {
-		cmd.Env = append(cmd.Env, k+"="+v)
-	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("teardown %q: %s %v: %w\n%s", s.Name, s.Command, s.TeardownArgs, err, out)
-	}
-
-	ports := lifecycle.DeclaredPorts(s)
-	grace := lifecycle.ResolveGracePeriod(s, e.config().Supervisor)
-	deadline := time.Now().Add(grace)
-	for time.Now().Before(deadline) {
-		holders, err := observe.SystemListenSet()
-		if err != nil {
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-		allFree := true
-		for _, port := range ports {
-			if _, held := holders[port]; held {
-				allFree = false
-				break
-			}
-		}
-		if allFree {
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return fmt.Errorf("teardown %q: port(s) %v still listening after teardown command", s.Name, ports)
 }
 
 // killForeignOrOwned tears down a stray by PID: if it's a PID we happen to
@@ -1299,7 +1231,7 @@ func (e *RealEngine) killForeignOrOwned(s config.Server, pid int32, isOurs bool)
 		e.mu.Unlock()
 	} else {
 		grace := lifecycle.ResolveGracePeriod(s, e.config().Supervisor)
-		_, err = lifecycle.TeardownForeign(context.Background(), s.Name, pid, lifecycle.DeclaredPorts(s), grace)
+		_, err = lifecycle.TeardownForeign(context.Background(), s.Name, pid, s.DeclaredPorts(), grace)
 	}
 	return verbOutcome{Name: s.Name, Err: err}
 }

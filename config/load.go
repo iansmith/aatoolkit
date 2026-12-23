@@ -48,7 +48,7 @@ func Load(path string) (Config, error) {
 	}
 
 	cfg.Supervisor.resolveBaseDir(filepath.Dir(path))
-	cfg.Supervisor.applyDefaults()
+	cfg.Supervisor = cfg.Supervisor.WithDefaults()
 
 	if err := Validate(cfg); err != nil {
 		return Config{}, err

@@ -99,7 +99,7 @@ func attrMap(span sdktrace.ReadOnlySpan) map[string]attribute.Value {
 
 // documentedCaptureEnv is the content-capture variable's name as the Config
 // doc and the README give it. The capture helpers set this literal rather
-// than captureMessageContentEnv, because the name is the contract: were the
+// than CaptureMessageContentEnv, because the name is the contract: were the
 // constant renamed, the capture-on tests must go red.
 const documentedCaptureEnv = "AATOOLKIT_CAPTURE_MESSAGE_CONTENT"
 

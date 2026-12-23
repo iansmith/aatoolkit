@@ -55,18 +55,8 @@ func validateName(s Server, seen map[string]bool) error {
 	return nil
 }
 
-// serverPortSet returns the {port} ∪ listens set declared for a server.
-func serverPortSet(s Server) []int {
-	ports := make([]int, 0, len(s.Listens)+1)
-	if s.Port != 0 {
-		ports = append(ports, s.Port)
-	}
-	ports = append(ports, s.Listens...)
-	return ports
-}
-
 func validatePorts(s Server, owners map[int]string) error {
-	ports := serverPortSet(s)
+	ports := s.DeclaredPorts()
 	if len(ports) == 0 {
 		return fmt.Errorf("server %q: needs at least one port (port or listens)", s.Name)
 	}
@@ -164,7 +154,7 @@ func validateHealth(s Server) error {
 		}
 		return nil
 	}
-	ports := serverPortSet(s)
+	ports := s.DeclaredPorts()
 	if !slices.Contains(ports, s.Health.Port) {
 		return fmt.Errorf("server %q: health.port %d is not one of the server's declared ports %v", s.Name, s.Health.Port, ports)
 	}

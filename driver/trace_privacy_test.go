@@ -632,8 +632,8 @@ func parsePackageFiles(t *testing.T, fset *token.FileSet) map[string]*ast.File {
 // capture variable goes through getenv, so the read count
 // TestModelSpan_NoProviderReadsNoCaptureVariable takes covers them all. Its
 // name is written once, in trace.go; no other non-test file names it,
-// captureMessageContentEnv, captureMessageContent or getenv. In trace.go,
-// captureMessageContentEnv is used only as getenv's argument, getenv is
+// CaptureMessageContentEnv, CaptureMessageContent or getenv. In trace.go,
+// CaptureMessageContentEnv is used only as getenv's argument, getenv is
 // never assigned, and nothing in os or syscall that reads the environment
 // is named, called or taken as a value, but once: os.Getenv as getenv's
 // value. So a second alias of os.Getenv, or a call of syscall.Getenv, trips
@@ -646,7 +646,7 @@ func TestTraceSource_CaptureVariableReadOnlyThroughGetenv(t *testing.T) {
 		"os":      {"Getenv": true, "LookupEnv": true, "Environ": true, "ExpandEnv": true, "Expand": true},
 		"syscall": {"Getenv": true, "Environ": true},
 	}
-	names := map[string]bool{"captureMessageContentEnv": true, "captureMessageContent": true, "getenv": true}
+	names := map[string]bool{"CaptureMessageContentEnv": true, "CaptureMessageContent": true, "getenv": true}
 	literals := 0
 	for path, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -671,7 +671,7 @@ func TestTraceSource_CaptureVariableReadOnlyThroughGetenv(t *testing.T) {
 	}
 
 	// The two uses trace.go is allowed: os.Getenv as the value of the one
-	// var getenv, and captureMessageContentEnv (beside its declaration) as
+	// var getenv, and CaptureMessageContentEnv (beside its declaration) as
 	// the sole argument of a call of getenv.
 	f := files["trace.go"]
 	getenvValue := ast.Node(nil)
@@ -681,7 +681,7 @@ func TestTraceSource_CaptureVariableReadOnlyThroughGetenv(t *testing.T) {
 		switch x := n.(type) {
 		case *ast.ValueSpec:
 			for i, name := range x.Names {
-				if name.Name == "captureMessageContentEnv" {
+				if name.Name == "CaptureMessageContentEnv" {
 					envNameOK[name] = true
 				}
 				if name.Name == "getenv" && len(x.Values) == len(x.Names) {
@@ -693,7 +693,7 @@ func TestTraceSource_CaptureVariableReadOnlyThroughGetenv(t *testing.T) {
 			}
 		case *ast.CallExpr:
 			if fn, ok := x.Fun.(*ast.Ident); ok && fn.Name == "getenv" && len(x.Args) == 1 {
-				if arg, ok := x.Args[0].(*ast.Ident); ok && arg.Name == "captureMessageContentEnv" {
+				if arg, ok := x.Args[0].(*ast.Ident); ok && arg.Name == "CaptureMessageContentEnv" {
 					envNameOK[arg] = true
 					getenvCalls++
 				}
@@ -715,8 +715,8 @@ func TestTraceSource_CaptureVariableReadOnlyThroughGetenv(t *testing.T) {
 			}
 			t.Errorf("%s: names %s.%s; read the capture variable through getenv", fset.Position(x.Pos()), id.Name, x.Sel.Name)
 		case *ast.Ident:
-			if x.Name == "captureMessageContentEnv" && !envNameOK[x] {
-				t.Errorf("%s: uses captureMessageContentEnv other than as getenv's argument", fset.Position(x.Pos()))
+			if x.Name == "CaptureMessageContentEnv" && !envNameOK[x] {
+				t.Errorf("%s: uses CaptureMessageContentEnv other than as getenv's argument", fset.Position(x.Pos()))
 			}
 		case *ast.AssignStmt:
 			for _, lhs := range x.Lhs {
@@ -731,7 +731,7 @@ func TestTraceSource_CaptureVariableReadOnlyThroughGetenv(t *testing.T) {
 		t.Error("control: trace.go declares no var getenv = os.Getenv, so the environment rule cannot tell its one allowed read from any other")
 	}
 	if getenvCalls == 0 {
-		t.Error("control: trace.go never calls getenv(captureMessageContentEnv), so the argument rule checked nothing")
+		t.Error("control: trace.go never calls getenv(CaptureMessageContentEnv), so the argument rule checked nothing")
 	}
 }
 

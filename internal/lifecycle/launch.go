@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -130,15 +131,43 @@ func Launch(spec LaunchSpec) (*Process, error) {
 	return proc, nil
 }
 
-// launchWithCommand builds the common LaunchSpec shared by every
-// LaunchXxx wrapper (only command/args vary by server type) and launches it.
+// launchWithCommand fills the LaunchSpec from s and launches it.
 func launchWithCommand(logDir string, s config.Server, command string, args []string) (*Process, error) {
 	return Launch(LaunchSpec{LogDir: logDir, Name: s.Name, Command: command, Args: args, Env: s.Env, Dir: s.Dir})
 }
 
+// LaunchServer launches s under logDir with the command ResolveCommand gives
+// its type, after what that type needs first:
+//
+//   - python: the venv/package preflight (pythonPreflight). A failure is
+//     returned and nothing is launched.
+//   - source: a relative binary is made absolute. The build writes Binary
+//     relative to the supervisor's own cwd, while s.Dir only tells `go build`
+//     where the source is, so a relative path must not resolve against s.Dir.
+func LaunchServer(logDir string, s config.Server) (*Process, error) {
+	command, args, err := ResolveCommand(s)
+	if err != nil {
+		return nil, fmt.Errorf("server %q: unknown type %q", s.Name, s.Type)
+	}
+	switch s.Type {
+	case config.TypePython:
+		if err := pythonPreflight(s, command); err != nil {
+			return nil, err
+		}
+	case config.TypeSource:
+		if command != "" && !filepath.IsAbs(command) {
+			command, err = filepath.Abs(command)
+			if err != nil {
+				return nil, fmt.Errorf("resolving binary path for %q: %w", s.Name, err)
+			}
+		}
+	}
+	return launchWithCommand(logDir, s, command, args)
+}
+
 // ResolveCommand returns the launch command and args for s, dispatching
-// to the per-type *Command function. Used by both the engine's launch()
-// and the REPL's "command" verb so the type-switch lives in one place.
+// to the per-type *Command function. LaunchServer and the REPL's "command"
+// verb both use it, so the type-switch lives in one place.
 func ResolveCommand(s config.Server) (string, []string, error) {
 	switch s.Type {
 	case config.TypeMLX:

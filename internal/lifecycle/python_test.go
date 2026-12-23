@@ -166,7 +166,7 @@ func TestPythonCommand_VenvJoinUsesFullVenvPath(t *testing.T) {
 	}
 }
 
-// --- LaunchPython: preflight ------------------------------------------------
+// --- LaunchServer: preflight ------------------------------------------------
 
 func TestLaunchPython_MissingVenvDir_ReturnsErrorNamingVenvPath(t *testing.T) {
 	dir := t.TempDir()
@@ -182,7 +182,7 @@ func TestLaunchPython_MissingVenvDir_ReturnsErrorNamingVenvPath(t *testing.T) {
 		Entry: "supertonic serve",
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err == nil {
 		t.Fatalf("expected an error for a missing venv dir, got nil (proc=%v)", proc)
 	}
@@ -212,7 +212,7 @@ func TestLaunchPython_MissingEntryBinary_ReturnsErrorNamingIt(t *testing.T) {
 		Entry: "supertonic serve",
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err == nil {
 		t.Fatalf("expected an error for a missing entry binary, got nil (proc=%v)", proc)
 	}
@@ -246,7 +246,7 @@ func TestLaunchPython_EntryBinaryIsDirectory_ReturnsError(t *testing.T) {
 		Entry: "supertonic serve",
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err == nil {
 		t.Fatalf("expected an error when the resolved entry path is a directory, got nil (proc=%v)", proc)
 	}
@@ -277,7 +277,7 @@ func TestLaunchPython_MissingPythonBin_ReturnsInterpreterNotFound(t *testing.T) 
 		Packages: []string{"supertonic"},
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err == nil {
 		t.Fatalf("expected an error for missing python interpreter, got nil (proc=%v)", proc)
 	}
@@ -312,7 +312,7 @@ func TestLaunchPython_MissingPackage_NamesSpecificPackage(t *testing.T) {
 		Packages: []string{"supertonic"},
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err == nil {
 		t.Fatalf("expected an error for a missing package, got nil (proc=%v)", proc)
 	}
@@ -342,7 +342,7 @@ func TestLaunchPython_MultiplePackages_ChecksEachIndividually(t *testing.T) {
 		Packages: []string{"fastapi", "uvicorn", "mlx_whisper", "multipart"},
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err == nil {
 		t.Fatalf("expected an error — mlx_whisper is not importable, got nil (proc=%v)", proc)
 	}
@@ -376,7 +376,7 @@ func TestLaunchPython_AllPreflightChecksPass_Launches(t *testing.T) {
 		Packages: []string{"supertonic"},
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err != nil {
 		t.Fatalf("expected preflight to pass and launch to succeed, got error: %v", err)
 	}
@@ -391,7 +391,7 @@ func TestLaunchPython_AllPreflightChecksPass_Launches(t *testing.T) {
 }
 
 // TestLaunchPython_AllPreflightChecksPass_UsesResolvedCommand guards against
-// a LaunchPython that reports success without actually wiring PythonCommand's
+// a LaunchServer that reports success without actually wiring PythonCommand's
 // resolved command/args through to Launch (e.g. a hardcoded or wrong
 // invocation would still return a non-nil Process with err == nil).
 func TestLaunchPython_AllPreflightChecksPass_UsesResolvedCommand(t *testing.T) {
@@ -413,7 +413,7 @@ func TestLaunchPython_AllPreflightChecksPass_UsesResolvedCommand(t *testing.T) {
 		Packages: []string{"supertonic"},
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err != nil {
 		t.Fatalf("expected preflight to pass and launch to succeed, got error: %v", err)
 	}
@@ -461,7 +461,7 @@ func TestLaunchPython_RelativeVenvResolvesAgainstDir(t *testing.T) {
 		Packages: []string{"supertonic"},
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err != nil {
 		t.Fatalf("expected preflight to resolve venv against Dir and succeed, got error: %v", err)
 	}
@@ -492,7 +492,7 @@ func TestLaunchPython_NoPackagesDeclared_SkipsImportChecks(t *testing.T) {
 		// Packages intentionally empty.
 	}
 
-	proc, err := LaunchPython(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err != nil {
 		t.Fatalf("expected success with no packages declared, got error: %v", err)
 	}

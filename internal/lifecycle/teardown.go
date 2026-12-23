@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"syscall"
 	"time"
 
@@ -228,22 +230,31 @@ func ResolveGracePeriod(s config.Server, supervisor config.Supervisor) time.Dura
 	return supervisor.GracePeriod.Duration
 }
 
-// DeclaredPorts returns s's exhaustive declared port set ({port} ∪ listens,
-// design/aa-server-status.md §6.2), deduplicated, for use as a Target's Ports.
-func DeclaredPorts(s config.Server) []int {
-	var ports []int
-	seen := make(map[int]bool)
-	if s.Port != 0 {
-		ports = append(ports, s.Port)
-		seen[s.Port] = true
+// TeardownDetached stops a detached server by running its teardown command
+// (command + teardown_args), then waits up to grace for every declared port to
+// go free. A detached server's launched process has already exited, so there is
+// no process group to signal.
+func TeardownDetached(s config.Server, grace time.Duration) error {
+	dir, err := expandTilde(s.Dir)
+	if err != nil {
+		return fmt.Errorf("teardown %q: %w", s.Name, err)
 	}
-	for _, p := range s.Listens {
-		if !seen[p] {
-			seen[p] = true
-			ports = append(ports, p)
+	cmd := exec.Command(s.Command, s.TeardownArgs...)
+	cmd.Dir = dir
+	cmd.Env = mergeEnv(os.Environ(), s.Env)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("teardown %q: %s %v: %w\n%s", s.Name, s.Command, s.TeardownArgs, err, out)
+	}
+
+	ports := s.DeclaredPorts()
+	deadline := time.Now().Add(grace)
+	for time.Now().Before(deadline) {
+		if portsFree(ports) {
+			return nil
 		}
+		time.Sleep(100 * time.Millisecond)
 	}
-	return ports
+	return fmt.Errorf("teardown %q: port(s) %v still listening after teardown command", s.Name, ports)
 }
 
 // TeardownAll tears down every entry in servers in reverse configured
@@ -268,7 +279,7 @@ func TeardownAll(ctx context.Context, servers []config.Server, supervisor config
 		target := Target{
 			Name:   s.Name,
 			PID:    pid,
-			Ports:  DeclaredPorts(s),
+			Ports:  s.DeclaredPorts(),
 			Health: health.SpecFor(s),
 		}
 		grace := ResolveGracePeriod(s, supervisor)

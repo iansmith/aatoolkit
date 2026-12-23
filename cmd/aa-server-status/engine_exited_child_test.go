@@ -221,7 +221,7 @@ func TestRealEngine_Down_AfterChildExitsOnItsOwn_ClearsRegistryEntry(t *testing.
 // matters here — and whose teardown_args touch markerPath, so "the teardown
 // command actually ran" is observable from outside the engine.
 //
-// It declares no ports on purpose. teardownDetached polls until the declared
+// It declares no ports on purpose. TeardownDetached polls until the declared
 // set is free, and an empty set is free at once, which keeps the test about
 // routing rather than about container timing.
 func detachedMarkerServer(name, markerPath string) config.Server {

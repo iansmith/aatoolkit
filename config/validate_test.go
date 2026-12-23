@@ -226,3 +226,11 @@ func TestValidate_SourceDirWithGoBuildCommandPasses(t *testing.T) {
 		t.Fatalf("expected 'dir' with a 'go build' command to pass, got %v", err)
 	}
 }
+
+// A server that repeats its own port in listens collides with nobody.
+func TestValidate_OwnPortRepeatedInListens(t *testing.T) {
+	s := validServer(func(s *Server) { s.Port = 9000; s.Listens = []int{9000} })
+	if err := Validate(Config{Servers: []Server{s}}); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+}

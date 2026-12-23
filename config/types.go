@@ -34,8 +34,9 @@ const (
 	DefaultHealthTimeout = 2 * time.Second
 )
 
-// applyDefaults fills in zero-valued duration fields with their defaults.
-func (s *Supervisor) applyDefaults() {
+// WithDefaults returns s with its zero-valued duration fields set to their
+// defaults.
+func (s Supervisor) WithDefaults() Supervisor {
 	if s.GracePeriod.Duration == 0 {
 		s.GracePeriod.Duration = DefaultGracePeriod
 	}
@@ -48,6 +49,7 @@ func (s *Supervisor) applyDefaults() {
 	if s.HealthTimeout.Duration == 0 {
 		s.HealthTimeout.Duration = DefaultHealthTimeout
 	}
+	return s
 }
 
 // ServerType is the launch strategy for a [[server]] entry.
@@ -316,6 +318,24 @@ type Server struct {
 	// "use the supervisor value."
 	GracePeriod  Duration `toml:"grace_period"`
 	ReadyTimeout Duration `toml:"ready_timeout"`
+}
+
+// DeclaredPorts returns s's exhaustive declared port set ({port} ∪ listens,
+// design/aa-server-status.md §6.2), deduplicated, with port first.
+func (s Server) DeclaredPorts() []int {
+	var ports []int
+	seen := make(map[int]bool)
+	if s.Port != 0 {
+		ports = append(ports, s.Port)
+		seen[s.Port] = true
+	}
+	for _, p := range s.Listens {
+		if !seen[p] {
+			seen[p] = true
+			ports = append(ports, p)
+		}
+	}
+	return ports
 }
 
 // Config is the fully loaded, merged, and validated configuration.
