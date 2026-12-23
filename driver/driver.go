@@ -1,7 +1,8 @@
 // Package driver is the compiled engine an agent runs on: the LLM HTTP client
 // (Host, a host.Host implementation) and health/Twilio HTTP servers. An agent
-// supplies its particulars — tiers and a system-prompt provider — through Config and stands the driver up with New. It bakes in no
-// agent identity: prompts and policy come from the caller.
+// supplies its particulars — tiers and a system-prompt provider — through
+// Config and stands the driver up with New. It bakes in no agent identity:
+// prompts and policy come from the caller.
 package driver
 
 import (
