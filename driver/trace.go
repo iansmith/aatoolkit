@@ -36,9 +36,9 @@ import (
 // tracerName is the instrumentation scope of every span this package starts.
 const tracerName = "github.com/iansmith/aatoolkit/driver"
 
-// captureMessageContentEnv names the environment variable that turns message
+// CaptureMessageContentEnv names the environment variable that turns message
 // content capture on (see Config.TracerProvider).
-const captureMessageContentEnv = "AATOOLKIT_CAPTURE_MESSAGE_CONTENT"
+const CaptureMessageContentEnv = "AATOOLKIT_CAPTURE_MESSAGE_CONTENT"
 
 // The two span attributes the GenAI conventions have no key for.
 var (
@@ -236,7 +236,7 @@ func (c *modelCall) end(st *streamState, maxTokens int, contextWindow []byte, er
 		attrs = append(attrs, semconv.ErrorTypeKey.String(errType))
 		c.span.SetStatus(codes.Error, "")
 	}
-	if captureMessageContent() {
+	if CaptureMessageContent(getenv) {
 		if in, ok := genAIInputMessages(contextWindow); ok {
 			attrs = append(attrs, semconv.GenAIInputMessagesKey.String(in))
 		}
@@ -251,11 +251,12 @@ func (c *modelCall) end(st *streamState, maxTokens int, contextWindow []byte, er
 // so a test can count the lookups.
 var getenv = os.Getenv
 
-// captureMessageContent reports whether the capture variable is set to a
-// value strconv.ParseBool reads as true. Unset, empty, false or unparsable
-// is off.
-func captureMessageContent() bool {
-	on, err := strconv.ParseBool(getenv(captureMessageContentEnv))
+// CaptureMessageContent reports whether the capture variable, read through
+// getenv, is set to a value strconv.ParseBool reads as true. Unset, empty,
+// false or unparsable is off. A consumer that records message content on its
+// own spans asks here, so both follow the one switch.
+func CaptureMessageContent(getenv func(string) string) bool {
+	on, err := strconv.ParseBool(getenv(CaptureMessageContentEnv))
 	return err == nil && on
 }
 
