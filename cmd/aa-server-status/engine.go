@@ -172,7 +172,7 @@ func (e *RealEngine) Status() []ServerStatus {
 // statusForLocked computes one server's ServerStatus. Must be called with
 // e.mu held.
 func (e *RealEngine) statusForLocked(s config.Server) ServerStatus {
-	declared := lifecycle.DeclaredPorts(s)
+	declared := s.DeclaredPorts()
 	pid, isOurs := e.ownedPIDLocked(s)
 
 	status := ServerStatus{
@@ -670,7 +670,7 @@ func (e *RealEngine) upOne(s config.Server) verbOutcome {
 		return verbOutcome{Name: s.Name}
 	}
 
-	declared := lifecycle.DeclaredPorts(s)
+	declared := s.DeclaredPorts()
 	if conflict := e.checkPortConflict(s, declared, pid, isOurs); conflict != nil {
 		return verbOutcome{Name: s.Name, Err: conflict}
 	}
@@ -893,7 +893,7 @@ func (e *RealEngine) pollPortsVerdict(s config.Server, proc *lifecycle.Process, 
 // declared" case above: either way this is the only stage that can tell "the
 // server is merely slow" from "the server never bound what it declared".
 func (e *RealEngine) pollPortsReady(s config.Server, pid int32, budget time.Duration) error {
-	declared := lifecycle.DeclaredPorts(s)
+	declared := s.DeclaredPorts()
 	if len(declared) == 0 {
 		return nil
 	}
@@ -1141,7 +1141,7 @@ func (e *RealEngine) observedRunningPID(s config.Server) (pid int32, isOurs bool
 		return ownPID, true, true
 	}
 
-	declared := lifecycle.DeclaredPorts(s)
+	declared := s.DeclaredPorts()
 	holders, err := observe.SystemListenSet()
 	if err != nil {
 		return 0, false, false
@@ -1224,7 +1224,7 @@ func (e *RealEngine) teardownPID(s config.Server, pid int32) error {
 	target := lifecycle.Target{
 		Name:   s.Name,
 		PID:    pid,
-		Ports:  lifecycle.DeclaredPorts(s),
+		Ports:  s.DeclaredPorts(),
 		Health: health.SpecFor(s),
 	}
 	grace := lifecycle.ResolveGracePeriod(s, e.config().Supervisor)
@@ -1245,7 +1245,7 @@ func (e *RealEngine) killForeignOrOwned(s config.Server, pid int32, isOurs bool)
 		e.mu.Unlock()
 	} else {
 		grace := lifecycle.ResolveGracePeriod(s, e.config().Supervisor)
-		_, err = lifecycle.TeardownForeign(context.Background(), s.Name, pid, lifecycle.DeclaredPorts(s), grace)
+		_, err = lifecycle.TeardownForeign(context.Background(), s.Name, pid, s.DeclaredPorts(), grace)
 	}
 	return verbOutcome{Name: s.Name, Err: err}
 }

@@ -388,7 +388,7 @@ func TestTeardown_UsesPerServerGracePeriodOverride(t *testing.T) {
 	}
 
 	start := time.Now()
-	target := Target{Name: server.Name, PID: tp.pid, Ports: DeclaredPorts(server)}
+	target := Target{Name: server.Name, PID: tp.pid, Ports: server.DeclaredPorts()}
 	result, err := Teardown(context.Background(), target, grace)
 	elapsed := time.Since(start)
 
@@ -480,22 +480,6 @@ func TestTeardown_SurvivesGrace_EscalatesToKill(t *testing.T) {
 	}
 	if !result.VerifiedClean {
 		t.Fatalf("expected VerifiedClean true")
-	}
-}
-
-// TestDeclaredPorts_PortAndListensDeduplicated is a small happy-path unit
-// test for the declared-set helper feeding Target.Ports.
-func TestDeclaredPorts_PortAndListensDeduplicated(t *testing.T) {
-	s := config.Server{Port: 9000, Listens: []int{9000, 9001}}
-	got := DeclaredPorts(s)
-	want := []int{9000, 9001}
-	if len(got) != len(want) {
-		t.Fatalf("expected deduplicated %v, got %v", want, got)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("expected %v, got %v", want, got)
-		}
 	}
 }
 

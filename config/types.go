@@ -318,6 +318,24 @@ type Server struct {
 	ReadyTimeout Duration `toml:"ready_timeout"`
 }
 
+// DeclaredPorts returns s's exhaustive declared port set ({port} ∪ listens,
+// design/aa-server-status.md §6.2), deduplicated, with port first.
+func (s Server) DeclaredPorts() []int {
+	var ports []int
+	seen := make(map[int]bool)
+	if s.Port != 0 {
+		ports = append(ports, s.Port)
+		seen[s.Port] = true
+	}
+	for _, p := range s.Listens {
+		if !seen[p] {
+			seen[p] = true
+			ports = append(ports, p)
+		}
+	}
+	return ports
+}
+
 // Config is the fully loaded, merged, and validated configuration.
 type Config struct {
 	Supervisor Supervisor `toml:"supervisor"`

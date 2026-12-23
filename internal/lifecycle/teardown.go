@@ -230,24 +230,6 @@ func ResolveGracePeriod(s config.Server, supervisor config.Supervisor) time.Dura
 	return supervisor.GracePeriod.Duration
 }
 
-// DeclaredPorts returns s's exhaustive declared port set ({port} ∪ listens,
-// design/aa-server-status.md §6.2), deduplicated, for use as a Target's Ports.
-func DeclaredPorts(s config.Server) []int {
-	var ports []int
-	seen := make(map[int]bool)
-	if s.Port != 0 {
-		ports = append(ports, s.Port)
-		seen[s.Port] = true
-	}
-	for _, p := range s.Listens {
-		if !seen[p] {
-			seen[p] = true
-			ports = append(ports, p)
-		}
-	}
-	return ports
-}
-
 // TeardownDetached stops a detached server by running its teardown command
 // (command + teardown_args), then waits up to grace for every declared port to
 // go free. A detached server's launched process has already exited, so there is
@@ -264,7 +246,7 @@ func TeardownDetached(s config.Server, grace time.Duration) error {
 		return fmt.Errorf("teardown %q: %s %v: %w\n%s", s.Name, s.Command, s.TeardownArgs, err, out)
 	}
 
-	ports := DeclaredPorts(s)
+	ports := s.DeclaredPorts()
 	deadline := time.Now().Add(grace)
 	for time.Now().Before(deadline) {
 		if portsFree(ports) {
@@ -297,7 +279,7 @@ func TeardownAll(ctx context.Context, servers []config.Server, supervisor config
 		target := Target{
 			Name:   s.Name,
 			PID:    pid,
-			Ports:  DeclaredPorts(s),
+			Ports:  s.DeclaredPorts(),
 			Health: health.SpecFor(s),
 		}
 		grace := ResolveGracePeriod(s, supervisor)

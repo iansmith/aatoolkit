@@ -70,3 +70,19 @@ func TestHealth_UnmarshalTOML_RejectsOtherTypes(t *testing.T) {
 		t.Fatal("expected error for non-string, non-table health value, got nil")
 	}
 }
+
+// TestDeclaredPorts_PortAndListensDeduplicated is a small happy-path unit
+// test for the declared-set helper feeding Target.Ports.
+func TestDeclaredPorts_PortAndListensDeduplicated(t *testing.T) {
+	s := Server{Port: 9000, Listens: []int{9000, 9001}}
+	got := s.DeclaredPorts()
+	want := []int{9000, 9001}
+	if len(got) != len(want) {
+		t.Fatalf("expected deduplicated %v, got %v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("expected %v, got %v", want, got)
+		}
+	}
+}
