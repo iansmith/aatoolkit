@@ -20,30 +20,6 @@ func SourceCommand(s config.Server) (command string, args []string) {
 	return s.Binary, s.Args
 }
 
-// LaunchSource launches s (a source-type server) under logDir using the
-// common launch core. binary + args are passed through verbatim
-// (SourceCommand) — no auto-appended --host/--port flags.
-//
-// s.Dir is still passed through as the child's cmd.Dir (per
-// design/aa-server-status.md §7), but a relative s.Binary is resolved to an
-// absolute path first: per config/types.go's Server.Dir doc, Binary always
-// lands relative to aa-server-status's own launch cwd (that's where the build
-// machinery in this file writes it), not relative to s.Dir — s.Dir's
-// pre-existing role here is only to tell `go build` where to find source
-// (insertGoDirFlag). Without this, a relative Binary would silently resolve
-// against s.Dir at exec time instead of the directory it was actually built into.
-func LaunchSource(logDir string, s config.Server) (*Process, error) {
-	command, args := SourceCommand(s)
-	if command != "" && !filepath.IsAbs(command) {
-		abs, err := filepath.Abs(command)
-		if err != nil {
-			return nil, fmt.Errorf("resolving binary path for %q: %w", s.Name, err)
-		}
-		command = abs
-	}
-	return launchWithCommand(logDir, s, command, args)
-}
-
 // expandTilde expands a leading "~" or "~/..." to the user's home
 // directory. exec.Command never invokes a shell, so TOML strings like
 // "~/example/router" need this done explicitly — the OS/go tool won't do

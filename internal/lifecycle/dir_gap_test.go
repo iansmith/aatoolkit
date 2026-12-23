@@ -23,9 +23,9 @@ func TestLaunchExec_ThreadsServerDirToCmdDir(t *testing.T) {
 		Dir:     workDir,
 	}
 
-	proc, err := LaunchExec(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err != nil {
-		t.Fatalf("LaunchExec error: %v", err)
+		t.Fatalf("LaunchServer error: %v", err)
 	}
 	defer proc.Cmd.Process.Kill()
 

@@ -37,32 +37,10 @@ func PythonCommand(s config.Server) (command string, args []string) {
 	return command, args
 }
 
-// LaunchPython launches s (a python-type server) under logDir, after
-// running the venv/package preflight described in design/aa-server-status.md
-// §4, §10:
-//
-//   - the venv directory and the resolved <venv>/bin/<entry-token> must
-//     exist (as a directory and a regular file, respectively);
-//   - each entry in s.Packages is import-checked individually via
-//     <venv>/bin/python -c "import <pkg>", so a failure names the exact
-//     missing package rather than a combined check.
-//
-// A preflight failure returns a descriptive error naming what's missing
-// and the venv path — it never launches, and it never crashes the caller;
-// per §6.5, runtime command errors are the caller's job to surface loudly
-// and return to the prompt.
-func LaunchPython(logDir string, s config.Server) (*Process, error) {
-	command, args := PythonCommand(s)
-
-	if err := pythonPreflight(s, command); err != nil {
-		return nil, err
-	}
-
-	return launchWithCommand(logDir, s, command, args)
-}
-
-// pythonPreflight checks that s's venv and resolved entry binary exist, and
-// that every declared package is importable by the venv's own Python. When
+// pythonPreflight checks that s's venv and resolved entry binary exist (as a
+// directory and a regular file), and imports each entry of s.Packages
+// individually with the venv's own Python, so a failure names the exact missing
+// package. Its error names what is missing and the venv path. When
 // s.Dir is set, Launch's cmd.Dir resolves a relative command against s.Dir
 // (not the supervisor's own cwd) — per design/aa-server-status.md §7's worked
 // example, a relative venv/entry is meant to resolve the same way, so

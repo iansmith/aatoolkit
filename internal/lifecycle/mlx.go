@@ -35,10 +35,3 @@ func MLXCommand(s config.Server) (command string, args []string) {
 	args = append(args, s.Args...)
 	return "mlx-serve", args
 }
-
-// LaunchMLX launches s (an mlx-type server) under logDir using the common
-// launch core.
-func LaunchMLX(logDir string, s config.Server) (*Process, error) {
-	command, args := MLXCommand(s)
-	return launchWithCommand(logDir, s, command, args)
-}

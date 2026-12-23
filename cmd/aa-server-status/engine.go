@@ -799,19 +799,7 @@ func (e *RealEngine) rebuildIfStale(s config.Server, stop func() error) (outcome
 // launch dispatches to the per-type launcher (internal/lifecycle), using the
 // supervisor's configured log directory.
 func (e *RealEngine) launch(s config.Server) (*lifecycle.Process, error) {
-	logDir := e.config().Supervisor.LogDir
-	switch s.Type {
-	case config.TypeMLX:
-		return lifecycle.LaunchMLX(logDir, s)
-	case config.TypePython:
-		return lifecycle.LaunchPython(logDir, s)
-	case config.TypeExec:
-		return lifecycle.LaunchExec(logDir, s)
-	case config.TypeSource:
-		return lifecycle.LaunchSource(logDir, s)
-	default:
-		return nil, fmt.Errorf("server %q: unknown type %q", s.Name, s.Type)
-	}
+	return lifecycle.LaunchServer(e.config().Supervisor.LogDir, s)
 }
 
 // pollReady polls s's health endpoint (if it declares one) and then verifies

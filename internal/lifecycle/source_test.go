@@ -42,7 +42,7 @@ func seedOnDiskBinary(t *testing.T, pkgRelPath, destPath string) {
 	}
 }
 
-// ---- SourceCommand / LaunchSource ----
+// ---- SourceCommand / LaunchServer ----
 
 func TestSourceCommand_VerbatimBinaryAndArgs(t *testing.T) {
 	s := config.Server{
@@ -112,9 +112,9 @@ func TestLaunchSource_RunsConfiguredBinaryAndArgs(t *testing.T) {
 		Args:   []string{"-c", "echo source-launch-marker"},
 	}
 
-	proc, err := LaunchSource(dir, s)
+	proc, err := LaunchServer(dir, s)
 	if err != nil {
-		t.Fatalf("LaunchSource error: %v", err)
+		t.Fatalf("LaunchServer error: %v", err)
 	}
 	defer proc.Cmd.Process.Kill()
 
@@ -125,7 +125,7 @@ func TestLaunchSource_RunsConfiguredBinaryAndArgs(t *testing.T) {
 }
 
 // TestLaunchSource_RelativeBinaryResolvesAgainstOwnCwdNotDir guards against a
-// regression: LaunchSource now threads s.Dir into cmd.Dir (per
+// regression: LaunchServer now threads s.Dir into cmd.Dir (per
 // design/aa-server-status.md §7), but a relative s.Binary must still resolve
 // against aa-server-status's own launch cwd — where the build machinery in
 // this file actually writes it — not against s.Dir (which here exists only
@@ -157,9 +157,9 @@ func TestLaunchSource_RelativeBinaryResolvesAgainstOwnCwdNotDir(t *testing.T) {
 	}
 
 	logDir := t.TempDir()
-	proc, err := LaunchSource(logDir, s)
+	proc, err := LaunchServer(logDir, s)
 	if err != nil {
-		t.Fatalf("LaunchSource error: %v", err)
+		t.Fatalf("LaunchServer error: %v", err)
 	}
 	defer proc.Cmd.Process.Kill()
 

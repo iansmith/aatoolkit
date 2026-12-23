@@ -24,7 +24,7 @@ import (
 // The chosen args and env are written onto the target's own Args and Env fields
 // rather than threaded separately down to the launcher. config.Server travels by
 // value, so this mutates only the copy about to be launched, and both then flow
-// through the real LaunchExec/LaunchSource — keeping their type-specific
+// through the real lifecycle.LaunchServer — keeping its type-specific
 // pre-work (source's absolute-path resolution, python's preflight) intact,
 // which a hand-rolled "resolve and launch generically" path would have
 // silently dropped.
