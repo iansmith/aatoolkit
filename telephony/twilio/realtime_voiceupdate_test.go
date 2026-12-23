@@ -512,7 +512,7 @@ func TestVoiceUpdateChan_SendThatNeverCompletesEndsCallOnItsBound(t *testing.T) 
 // TestVoiceUpdateChanFor_SlowResolverDoesNotBurnTheIdleWindow is the sibling
 // of TestClientEventChanFor_SlowResolverDoesNotBurnTheIdleWindow, and it
 // exists because HandleStreamRealtime's own comment calls the position of
-// `voiceUpdateCh := cfg.voiceUpdateChan(start)` — before the idle guard is
+// `voiceUpdateCh := perCall(cfg.voiceUpdateChanFor, start)` — before the idle guard is
 // armed — load-bearing, while nothing measured it.
 //
 // withVoiceUpdateChanFor's resolver is CONSUMER code running on

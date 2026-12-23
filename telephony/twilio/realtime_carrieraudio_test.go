@@ -588,7 +588,7 @@ func TestCarrierAudioChan_RecordsArriveInOrder(t *testing.T) {
 //
 // This can, and it does not depend on buffer pressure or on timing. bridge.Events()
 // is ONE channel, and a value sent on a channel is received by exactly ONE receiver.
-// HandleStreamRealtime already runs `deliver(bridge.Events(), cfg.serverEventChan(start), …)`
+// HandleStreamRealtime already runs `deliver(bridge.Events(), perCall(cfg.serverEventChanFor, start), …)`
 // unconditionally, so an implementation that reads Events() to source its clears must
 // either steal from that drain — splitting the stream, so each consumer sees roughly
 // half — or replace it, so the server-event consumer sees nothing at all. Both are

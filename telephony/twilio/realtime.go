@@ -252,75 +252,14 @@ type CarrierAudio struct {
 // have to import telephony/realtime to name the type its channel carries.
 type ServerEvent = realtime.ServerEvent
 
-// serverEventChan resolves the destination for one call, or nil when the
-// consumer asked for none.
-func (c realtimeConfig) serverEventChan(start Frame) chan<- ServerEvent {
-	if c.serverEventChanFor == nil {
-		return nil
+// perCall resolves one per-call option, or the zero value when the consumer set
+// none.
+func perCall[T any](fn func(Frame) T, start Frame) T {
+	if fn == nil {
+		var zero T
+		return zero
 	}
-	return c.serverEventChanFor(start)
-}
-
-// clientEventChan resolves the source for one call, or nil when the consumer
-// supplied none. Mirrors serverEventChan, direction reversed.
-func (c realtimeConfig) clientEventChan(start Frame) <-chan json.RawMessage {
-	if c.clientEventChanFor == nil {
-		return nil
-	}
-	return c.clientEventChanFor(start)
-}
-
-// voiceUpdateChan resolves the source for one call, or nil when the consumer
-// supplied none. Mirrors clientEventChan.
-func (c realtimeConfig) voiceUpdateChan(start Frame) <-chan string {
-	if c.voiceUpdateChanFor == nil {
-		return nil
-	}
-	return c.voiceUpdateChanFor(start)
-}
-
-// carrierAudioChan resolves the destination for one call, or nil when the
-// consumer asked for none. Mirrors serverEventChan.
-func (c realtimeConfig) carrierAudioChan(start Frame) chan<- CarrierAudio {
-	if c.carrierAudioChanFor == nil {
-		return nil
-	}
-	return c.carrierAudioChanFor(start)
-}
-
-func (c realtimeConfig) inboundAudioChan(start Frame) chan<- string {
-	if c.inboundAudioChanFor == nil {
-		return nil
-	}
-	return c.inboundAudioChanFor(start)
-}
-
-// markRequestChan resolves the source for one call, or nil when the consumer
-// supplied none. Mirrors voiceUpdateChan.
-func (c realtimeConfig) markRequestChan(start Frame) <-chan string {
-	if c.markRequestChanFor == nil {
-		return nil
-	}
-	return c.markRequestChanFor(start)
-}
-
-// markEchoChan resolves the destination for one call, or nil when the consumer
-// asked for none. Mirrors carrierAudioChan.
-func (c realtimeConfig) markEchoChan(start Frame) chan<- MarkEcho {
-	if c.markEchoChanFor == nil {
-		return nil
-	}
-	return c.markEchoChanFor(start)
-}
-
-// filler resolves the loop and delay for one call, or the zero FillerConfig
-// when the consumer asked for none. Mirrors markEchoChan; the zero value is
-// inert, so "no option" and "an option carrying nothing" are one case.
-func (c realtimeConfig) filler(start Frame) FillerConfig {
-	if c.fillerFor == nil {
-		return FillerConfig{}
-	}
-	return c.fillerFor(start)
+	return fn(start)
 }
 
 func resolveRealtimeConfig(opts []RealtimeOption) realtimeConfig {
@@ -800,24 +739,6 @@ func WithInstructionsFor(fn func(start Frame) string) RealtimeOption {
 	return func(c *realtimeConfig) { c.instructionsFor = fn }
 }
 
-// instructions resolves the persona for one call. Kept off the option
-// constructors so the nil-function case has exactly one home.
-func (c realtimeConfig) instructions(start Frame) string {
-	if c.instructionsFor == nil {
-		return ""
-	}
-	return c.instructionsFor(start)
-}
-
-// sessionID resolves the consumer's session identifier for one call, or ""
-// when the consumer supplied none. Mirrors instructions.
-func (c realtimeConfig) sessionID(start Frame) string {
-	if c.sessionIDFor == nil {
-		return ""
-	}
-	return c.sessionIDFor(start)
-}
-
 // HandleStreamRealtime drives one call over the realtime voice backend. It
 // takes the (ctx, conn, start) a StreamHandler receives, plus the backend URL
 // and options, and is called from the consumer's own handler body, where
@@ -851,8 +772,8 @@ func HandleStreamRealtime(ctx context.Context, conn *websocket.Conn, start Frame
 	// dialRealtime, so consumer code cannot spend the backend's handshake
 	// budget (AATK-138). Keep it that way: inlining them into the call below
 	// looks harmless and brings the bug back.
-	instructions := resolveHandshake("instructions", cfg.instructions, start)
-	sessionID := resolveHandshake("session ID", cfg.sessionID, start)
+	instructions := resolveHandshake("instructions", func(f Frame) string { return perCall(cfg.instructionsFor, f) }, start)
+	sessionID := resolveHandshake("session ID", func(f Frame) string { return perCall(cfg.sessionIDFor, f) }, start)
 
 	dialCtx, cancelDial := context.WithTimeout(ctx, realtimeDialTimeout)
 	defer cancelDial()
@@ -884,8 +805,8 @@ func HandleStreamRealtime(ctx context.Context, conn *websocket.Conn, start Frame
 	// carrierAudioChan already pays and for the same reason; it is far ahead
 	// of the idle guard being armed, which is the ordering that comment below
 	// protects.
-	markRequestCh := cfg.markRequestChan(start)
-	markEchoCh := cfg.markEchoChan(start)
+	markRequestCh := perCall(cfg.markRequestChanFor, start)
+	markEchoCh := perCall(cfg.markEchoChanFor, start)
 
 	// nil tracker when the consumer asked for no marks, which is what keeps a
 	// call with neither option byte-identical to today: no mark is written,
@@ -927,10 +848,10 @@ func HandleStreamRealtime(ctx context.Context, conn *websocket.Conn, start Frame
 	// anything else can see either of them. nil filler (no option, a zero
 	// Delay, or an empty Loop) makes every call below a no-op: no timer, no
 	// goroutine, and a carrier wire byte-identical to today's.
-	fill := newFiller(ctx, cfg.filler(start))
+	fill := newFiller(ctx, perCall(cfg.fillerFor, start))
 	defer fill.shutdown()
 
-	sink := newCarrierMediaSink(conn, start.StreamSID, cfg.carrierAudioChan(start), marks, fill, silence)
+	sink := newCarrierMediaSink(conn, start.StreamSID, perCall(cfg.carrierAudioChanFor, start), marks, fill, silence)
 	fill.attach(sink)
 
 	// The call is now open on both sides, and nothing has been said on either.
@@ -960,19 +881,21 @@ func HandleStreamRealtime(ctx context.Context, conn *websocket.Conn, start Frame
 	// stopping are driven from two different places. The caller-silence
 	// bound's drain half rides it for the same reason (see callerSilence),
 	// after the filler's, in stream order.
-	go deliver(bridge.Events(), cfg.serverEventChan(start), "server event", func(ev ServerEvent) {
+	go deliver(bridge.Events(), perCall(cfg.serverEventChanFor, start), "server event", func(ev ServerEvent) {
 		fill.observe(ev)
 		silence.observe(ev)
 	})
 
 	carrierDone := make(chan error, 1)
-	go func() { carrierDone <- pumpCarrierToBridge(ctx, conn, bridge, marks, cfg.inboundAudioChan(start)) }()
+	go func() {
+		carrierDone <- pumpCarrierToBridge(ctx, conn, bridge, marks, perCall(cfg.inboundAudioChanFor, start))
+	}()
 
-	// Resolved once, before the loop, as cfg.serverEventChan(start) is above,
-	// rather than per-iteration. nil (no
-	// option, or the resolver returned nil) means the select case below
-	// simply never fires — a nil channel blocks forever in a select, which is
-	// exactly "never blocks waiting, survives never being written to".
+	// Resolved once, before the loop, as the server-event destination is above,
+	// rather than per-iteration. nil (no option, or the resolver returned nil)
+	// means the select case below simply never fires — a nil channel blocks
+	// forever in a select, which is exactly "never blocks waiting, survives
+	// never being written to".
 	//
 	// It resolves BEFORE the idle guard is armed, and that order is
 	// load-bearing: this line runs CONSUMER code on this goroutine, and a
@@ -983,12 +906,12 @@ func HandleStreamRealtime(ctx context.Context, conn *websocket.Conn, start Frame
 	// with "idle timeout" against a continuously active backend, the coin flip
 	// being whether the select picked the stale timer or the pending
 	// bridge.Activity() signal that would have reset it.
-	clientEventCh := cfg.clientEventChan(start)
+	clientEventCh := perCall(cfg.clientEventChanFor, start)
 	// Resolved here, beside clientEventCh and before the idle guard is armed,
 	// for the reason stated immediately above: this runs consumer code on
 	// this goroutine, and an armed guard would spend its first window inside
 	// the resolver.
-	voiceUpdateCh := cfg.voiceUpdateChan(start)
+	voiceUpdateCh := perCall(cfg.voiceUpdateChanFor, start)
 
 	idle := newIdleGuard(cfg.idleTimeout)
 	defer idle.stop()
