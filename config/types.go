@@ -56,7 +56,6 @@ func (s Supervisor) WithDefaults() Supervisor {
 type ServerType string
 
 const (
-	TypeMLX    ServerType = "mlx"
 	TypePython ServerType = "python"
 	TypeExec   ServerType = "exec"
 	TypeSource ServerType = "source"
@@ -263,14 +262,11 @@ type Server struct {
 	// discarded.
 	Prompt *PromptSpec `toml:"prompt"`
 
-	// mlx / python launch port.
+	// python launch port.
 	Port int `toml:"port"`
 
 	// source / exec self-listened ports.
 	Listens []int `toml:"listens"`
-
-	// mlx
-	Model string `toml:"model"`
 
 	// python
 	Venv     string   `toml:"venv"`

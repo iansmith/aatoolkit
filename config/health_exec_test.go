@@ -69,7 +69,6 @@ func execServer(overrides func(*Server)) Server {
 	return validServer(func(s *Server) {
 		s.Name = "datastore"
 		s.Type = TypeExec
-		s.Model = ""
 		s.Command = "docker"
 		s.Args = []string{"compose", "up"}
 		s.Port = 5432

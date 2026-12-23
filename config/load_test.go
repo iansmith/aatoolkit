@@ -209,18 +209,18 @@ func TestValidate_RejectsPromptWithEmptyQuestion(t *testing.T) {
 }
 
 // TestValidate_RejectsPromptOnTypeThatIgnoresArgs guards the silent no-op:
-// MLXCommand and PythonCommand build their args from model/entry and never
-// read s.Args, so a prompt on those types would ask the operator a question
+// PythonCommand builds its args from entry/venv and never reads s.Args, so a
+// prompt on that type would ask the operator a question
 // and then discard the answer. A loud config error beats that.
 func TestValidate_RejectsPromptOnTypeThatIgnoresArgs(t *testing.T) {
 	cfg := Config{Servers: []Server{{
-		Name: "brain", Type: TypeMLX, Model: "some/model", Port: 1234,
+		Name: "brain", Type: TypePython, Venv: ".venv", Entry: "svc serve", Packages: []string{"svc"}, Port: 1234,
 		Health: Health{Path: "/healthz"},
 		Prompt: &PromptSpec{Question: "which?", YesArgs: []string{"-x"}},
 	}}}
 	err := Validate(cfg)
 	if err == nil {
-		t.Fatalf("expected Validate to reject a prompt on an mlx server, whose launch args ignore args")
+		t.Fatalf("expected Validate to reject a prompt on a python server, whose launch args ignore args")
 	}
 	if !strings.Contains(err.Error(), "brain") {
 		t.Fatalf("expected the error to name the offending server, got: %v", err)
@@ -267,10 +267,10 @@ func TestLoad_ParsesPromptYesEnvAndNoEnv(t *testing.T) {
 // TestValidate_PromptTypeGateFollowsArgsNotEnv pins observable behavior 4, both
 // halves of it.
 //
-// The existing type gate rejects a prompt on mlx/python because their launch
-// paths build args from model/entry and never read s.Args — a discarded answer
+// The existing type gate rejects a prompt on python because its launch path
+// builds args from entry/venv and never reads s.Args — a discarded answer
 // that looks like it worked. That reasoning is specific to *args*: Env reaches
-// every type through launchWithCommand, so an env-only prompt on an mlx server
+// every type through launchWithCommand, so an env-only prompt on a python server
 // takes effect and must be allowed. The args rows are in the same table
 // deliberately: they are what stops the relaxation from widening into the
 // silent no-op the gate exists to prevent.
@@ -278,7 +278,6 @@ func TestValidate_PromptTypeGateFollowsArgsNotEnv(t *testing.T) {
 	// Minimal per-type valid server (validateType's required fields), so a
 	// failure can only come from validatePrompt.
 	base := map[ServerType]Server{
-		TypeMLX:    {Name: "svc", Type: TypeMLX, Model: "some/model"},
 		TypePython: {Name: "svc", Type: TypePython, Venv: ".venv", Entry: "svc serve", Packages: []string{"svc"}},
 		TypeExec:   {Name: "svc", Type: TypeExec, Command: "/bin/true"},
 		TypeSource: {Name: "svc", Type: TypeSource, Build: "go build ./cmd/svc", Binary: "build/svc"},
@@ -306,23 +305,21 @@ func TestValidate_PromptTypeGateFollowsArgsNotEnv(t *testing.T) {
 		wantErr bool
 		desc    string
 	}{
-		{TypeMLX, envOnly, false, "env-only prompt on mlx: env reaches every type, so it takes effect"},
-		{TypePython, envOnly, false, "env-only prompt on python"},
+		{TypePython, envOnly, false, "env-only prompt on python: env reaches every type, so it takes effect"},
 		{TypeExec, envOnly, false, "env-only prompt on exec"},
 		{TypeSource, envOnly, false, "env-only prompt on source"},
 		// Env declared on the no side only is just as legal — a gate keyed on
 		// YesEnv alone would reject a valid config.
-		{TypeMLX, envOnlyNoBranch, false, "env on the no branch only, on mlx"},
-		{TypeMLX, argsOnly, true, "args on mlx: still a discarded answer, still rejected"},
-		{TypePython, argsOnly, true, "args on python: still rejected"},
+		{TypePython, envOnlyNoBranch, false, "env on the no branch only, on python"},
+		{TypePython, argsOnly, true, "args on python: still a discarded answer, still rejected"},
 		// Args on the no side are discarded exactly as readily as on the yes
 		// side; a gate that inspects only YesArgs would let this through.
-		{TypeMLX, argsOnNoBranch, true, "args on the no branch only, on mlx: equally discarded"},
+		{TypePython, argsOnNoBranch, true, "args on the no branch only, on python: equally discarded"},
 		// The trap: adding an env key must not buy an args-carrying prompt its
 		// way onto a type whose launch path ignores args. A gate written as
 		// "exempt if any env is declared" accepts this and reintroduces the
 		// silent no-op the gate exists to prevent.
-		{TypeMLX, argsAndEnv, true, "args AND env on mlx: the args half is still discarded"},
+		{TypePython, argsAndEnv, true, "args AND env on python: the args half is still discarded"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.desc, func(t *testing.T) {
@@ -343,15 +340,15 @@ func TestValidate_PromptTypeGateFollowsArgsNotEnv(t *testing.T) {
 }
 
 // TestValidate_RejectsBranchlessPrompt covers the review finding that gating the
-// type check on args made a branchless prompt newly legal on mlx and python.
+// type check on args made a branchless prompt newly legal on python.
 //
 // A prompt with a question but no yes_args/no_args/yes_env/no_env asks the
 // operator something and then does nothing with the answer — the same silent
 // no-op the type check exists to prevent, reached from the other direction. It
-// is rejected on every type, including the two where it used to be caught only
+// is rejected on every type, including the one where it used to be caught only
 // as a side effect of the type gate.
 func TestValidate_RejectsBranchlessPrompt(t *testing.T) {
-	for _, typ := range []ServerType{TypeMLX, TypePython, TypeExec, TypeSource} {
+	for _, typ := range []ServerType{TypePython, TypeExec, TypeSource} {
 		t.Run(string(typ), func(t *testing.T) {
 			s := Server{
 				Name: "svc", Type: typ, Port: 1234,
@@ -359,8 +356,6 @@ func TestValidate_RejectsBranchlessPrompt(t *testing.T) {
 				Prompt: &PromptSpec{Question: "does this change anything?"},
 			}
 			switch typ {
-			case TypeMLX:
-				s.Model = "some/model"
 			case TypePython:
 				s.Venv, s.Entry, s.Packages = ".venv", "svc serve", []string{"svc"}
 			case TypeExec:

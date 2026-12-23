@@ -170,9 +170,6 @@ func LaunchServer(logDir string, s config.Server) (*Process, error) {
 // verb both use it, so the type-switch lives in one place.
 func ResolveCommand(s config.Server) (string, []string, error) {
 	switch s.Type {
-	case config.TypeMLX:
-		cmd, args := MLXCommand(s)
-		return cmd, args, nil
 	case config.TypePython:
 		cmd, args := PythonCommand(s)
 		return cmd, args, nil

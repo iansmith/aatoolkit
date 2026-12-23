@@ -6,11 +6,11 @@ lock_file     = "build/run/aa-server-status.lock"
 # forms coexist in one fleet rather than each needing a config of its own.
 [[server]]
 name  = "chat-llm"
-type  = "mlx"
+type  = "exec"
 enabled = true
 host  = "127.0.0.1"
 port  = 1235
-model = "mlx-community/gemma-4-31b-it-8bit"
+command = "model-server"
 health = { path = "/v1/models" }
 
 # A datastore speaks its own wire protocol, so no path can be supplied

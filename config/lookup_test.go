@@ -68,7 +68,7 @@ func TestServer_WebhookPort_OneListen(t *testing.T) {
 }
 
 // TestServer_WebhookPort_NoListens is the boundary case: a server with no
-// declared listens (e.g. an mlx/python entry using Port instead) has no
+// declared listens (e.g. a python entry using Port instead) has no
 // webhook port.
 func TestServer_WebhookPort_NoListens(t *testing.T) {
 	s := Server{Name: "voice-in", Port: 8090}

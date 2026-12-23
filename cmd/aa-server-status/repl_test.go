@@ -149,7 +149,7 @@ func TestPrintStatus_EmitsAllSevenColumnsInOrder(t *testing.T) {
 	var out strings.Builder
 	printStatus(&out, []ServerStatus{{
 		Name:    "server",
-		Type:    "mlx",
+		Type:    "exec",
 		Enabled: true,
 		State:   StateUp,
 		Ports:   []PortStatus{{Port: 8080, Up: true}},
@@ -163,7 +163,7 @@ func TestPrintStatus_EmitsAllSevenColumnsInOrder(t *testing.T) {
 			t.Fatalf("expected header to contain %q, got:\n%s", want, got)
 		}
 	}
-	for _, want := range []string{"server", "mlx", "up", "4242", "/v1/models 200", "8080 ✓"} {
+	for _, want := range []string{"server", "exec", "up", "4242", "/v1/models 200", "8080 ✓"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("expected output to contain %q, got:\n%s", want, got)
 		}
@@ -171,7 +171,7 @@ func TestPrintStatus_EmitsAllSevenColumnsInOrder(t *testing.T) {
 }
 
 func TestPrintSingleStatus_UsesSameSevenColumnHeader(t *testing.T) {
-	statuses := []ServerStatus{{Name: "server", Type: "mlx", Enabled: true, State: StateUp}}
+	statuses := []ServerStatus{{Name: "server", Type: "exec", Enabled: true, State: StateUp}}
 	var out strings.Builder
 	printSingleStatus(&out, statuses, "server")
 	for _, want := range []string{"SERVER", "TYPE", "DESIRED", "STATE", "PORTS", "PID", "HEALTH"} {
@@ -606,7 +606,7 @@ func TestPrintHelp_ListsBounce(t *testing.T) {
 func TestPrintStatus_QuietDisabledServerIsHidden(t *testing.T) {
 	var out strings.Builder
 	printStatus(&out, []ServerStatus{
-		{Name: "chat-llm", Type: "mlx", Enabled: true, State: StateUp, Ports: []PortStatus{{Port: 1234, Up: true}}},
+		{Name: "chat-llm", Type: "exec", Enabled: true, State: StateUp, Ports: []PortStatus{{Port: 1234, Up: true}}},
 		{Name: "voice-out", Type: "exec", Enabled: false, State: StateDown, Ports: []PortStatus{{Port: 7788}}},
 	})
 	got := out.String()
@@ -692,7 +692,7 @@ func TestPrintStatus_EnabledServerThatIsDownIsNeverHidden(t *testing.T) {
 	// most important row in the table and must never be suppressed.
 	var out strings.Builder
 	printStatus(&out, []ServerStatus{{
-		Name: "chat-llm", Type: "mlx", Enabled: true, State: StateDown,
+		Name: "chat-llm", Type: "exec", Enabled: true, State: StateDown,
 		Ports: []PortStatus{{Port: 1234}},
 	}})
 	if !strings.Contains(out.String(), "chat-llm") {
