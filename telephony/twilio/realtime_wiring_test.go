@@ -84,7 +84,7 @@ func mediaFrameRaw(streamSID, payloadB64 string) []byte {
 		streamSID, payloadB64))
 }
 
-// --- the non-transcoding property, at the demux seam ------------------------
+// --- the non-transcoding property, at the decode seam ------------------------
 
 func TestDecodeFrame_CarriesEncodedPayloadVerbatim(t *testing.T) {
 	p := carrierPayloadB64()

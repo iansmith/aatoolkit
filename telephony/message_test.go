@@ -76,3 +76,88 @@ func TestMessage_MessageSIDField(t *testing.T) {
 		t.Errorf("unset MessageSID on a voice turn: got %q want empty", voiceMsg.MessageSID)
 	}
 }
+
+// Compile-time: TransportType constants exist and are the declared type.
+var (
+	_ TransportType = TransportVoice
+	_ TransportType = TransportSMS
+	_ TransportType = TransportOutbound
+)
+
+func TestMessage_FieldsRoundTrip(t *testing.T) {
+	m := Message{
+		Text:      "hello",
+		Transport: TransportVoice,
+		SessionID: "sess-abc",
+	}
+	if m.Text != "hello" {
+		t.Fatalf("Text: got %q want %q", m.Text, "hello")
+	}
+	if m.Transport != TransportVoice {
+		t.Fatalf("Transport: got %q want %q", m.Transport, TransportVoice)
+	}
+	if m.SessionID != "sess-abc" {
+		t.Fatalf("SessionID: got %q want %q", m.SessionID, "sess-abc")
+	}
+}
+
+func TestTransportType_IsStringBased(t *testing.T) {
+	// Must accept arbitrary string values — open set for future transports.
+	var tt TransportType = "experimental"
+	if string(tt) != "experimental" {
+		t.Fatal("TransportType is not string-based")
+	}
+}
+
+func TestTransportType_BuiltinValuesDistinct(t *testing.T) {
+	if TransportVoice == TransportSMS {
+		t.Fatal("TransportVoice and TransportSMS must be distinct")
+	}
+	if TransportVoice == TransportOutbound {
+		t.Fatal("TransportVoice and TransportOutbound must be distinct")
+	}
+	if TransportSMS == TransportOutbound {
+		t.Fatal("TransportSMS and TransportOutbound must be distinct")
+	}
+}
+
+// TransportType named constants must not be the zero/empty string.
+func TestTransportType_NamedConstantsAreNonEmpty(t *testing.T) {
+	for name, tt := range map[string]TransportType{
+		"TransportVoice":    TransportVoice,
+		"TransportSMS":      TransportSMS,
+		"TransportOutbound": TransportOutbound,
+	} {
+		if string(tt) == "" {
+			t.Errorf("%s must not be the empty string", name)
+		}
+	}
+}
+
+func TestTransportType_ZeroValueDistinctFromAllConstants(t *testing.T) {
+	var zero TransportType
+	if zero == TransportVoice {
+		t.Error("zero TransportType must not equal TransportVoice")
+	}
+	if zero == TransportSMS {
+		t.Error("zero TransportType must not equal TransportSMS")
+	}
+	if zero == TransportOutbound {
+		t.Error("zero TransportType must not equal TransportOutbound")
+	}
+}
+
+// Message zero value and partial init must be representable.
+func TestMessage_ZeroValue(t *testing.T) {
+	var m Message
+	if m.Text != "" {
+		t.Errorf("zero Message.Text: got %q", m.Text)
+	}
+	if m.SessionID != "" {
+		t.Errorf("zero Message.SessionID: got %q", m.SessionID)
+	}
+	var zeroTransport TransportType
+	if m.Transport != zeroTransport {
+		t.Errorf("zero Message.Transport: got %q want zero TransportType", m.Transport)
+	}
+}

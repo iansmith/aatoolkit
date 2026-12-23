@@ -1,7 +1,7 @@
 # aatoolkit
 
 aatoolkit is an open, reusable engine for building voice/telephony agents: Twilio media
-streaming, STT + a VAD/turn state machine, an LLM driver, a fact-extraction toolkit,
+streaming, a speech-to-speech relay, an LLM driver, a fact-extraction toolkit,
 and a process supervisor. It is the *mechanism*; a
 specific agent supplies its *meaning* (prompts, policy, ontology, identity) by injecting it
 through `driver.Config` + the `host.Host` interface. Any number of agents can

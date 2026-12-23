@@ -40,12 +40,10 @@ func TestDecodeFrame_PayloadStillDecodesForExistingConsumers(t *testing.T) {
 
 // --- AATK-72: the exported realtime entry point -----------------------------
 //
-// A consumer that supplies telephony.SessionOptions never calls
-// NewStreamHandler — it owns its own StreamHandler body so per-call setup and
-// teardown stay bound to that scope. These tests enter the way that consumer
-// does: HandleStreamRealtime called directly with the (ctx, conn, start) the
-// consumer's own handler received. Entering through NewStreamHandler instead
-// would leave the exported name itself uncovered, which is the whole ticket.
+// A consumer owns its own StreamHandler body, so per-call setup and teardown
+// stay bound to that scope. These tests enter the way that consumer does:
+// HandleStreamRealtime called directly with the (ctx, conn, start) the
+// consumer's own handler received.
 
 // realtimeDirect adapts the exported entry point to a StreamHandler, closing
 // over the backend URL the way a consumer branching on its own config would.

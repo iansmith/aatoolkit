@@ -179,10 +179,10 @@ Mic capture needs ffmpeg and is macOS-only (it uses avfoundation). `-audio` stre
 needs no hardware — which makes it the way to drive the frame path from a script or a test:
 
 ```bash
-go run ./cmd/twilio-cli -audio telephony/testdata/how_are_you.ulaw +15551234567
+go run ./cmd/twilio-cli -audio cmd/twilio-cli/testdata/how_are_you.ulaw +15551234567
 ```
 
-The repo's own fixtures work as input (`telephony/testdata/*.ulaw`, `telephony/assets/*.ulaw`).
+The repo's own clip, `cmd/twilio-cli/testdata/how_are_you.ulaw`, works as input.
 Frames are paced in real time, not burst, so the server's VAD sees the clip exactly as it
 would a live call. Reaching the end of the file ends the call the same way hanging up does.
 

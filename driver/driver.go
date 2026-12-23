@@ -28,7 +28,6 @@ import (
 
 	"github.com/iansmith/aatoolkit/host"
 	"github.com/iansmith/aatoolkit/telephony"
-	"github.com/iansmith/aatoolkit/telephony/twilio"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -126,14 +125,6 @@ type Config struct {
 	// set, UserContextCtx wins and UserContext is never called.
 	UserContextCtx func(ctx context.Context, queryText string) string
 
-	// RealtimeURL selects the voice transport. Empty — the default — runs the
-	// existing VAD/STT/TTS sidecar path and constructs no realtime client. Set
-	// to a backend websocket URL, calls run over that backend instead, which
-	// also hands it the turn-taking; see twilio.NewStreamHandler for what that
-	// bypasses. The engine supplies no default URL: like every other field
-	// here, it is the consumer's to inject.
-	RealtimeURL string
-
 	// TracerProvider supplies the tracer for the span each model call
 	// produces (AATK-159): one CLIENT span, named "chat <Tier.Model>", per
 	// call whose tier is found and whose window encodes. That includes a call
@@ -155,13 +146,6 @@ type Config struct {
 	// that is recording. Values are not truncated; bound them with the SDK's
 	// span limits (OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT).
 	TracerProvider trace.TracerProvider
-}
-
-// StreamHandler returns the Media Streams handler for the configured
-// transport, for a consumer to install on twilio.Server.HandleStream. It is
-// the one place the transport switch is read.
-func (c Config) StreamHandler() twilio.StreamHandler {
-	return twilio.NewStreamHandler(c.RealtimeURL)
 }
 
 // New builds a driver Host from cfg, wiring the serial speech queue internally.

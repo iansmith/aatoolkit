@@ -85,9 +85,7 @@ func (f *failingWSWriter) Write(context.Context, websocket.MessageType, []byte) 
 // This constructs carrierMediaSink directly rather than driving it through
 // HandleStreamRealtime and a real carrier WebSocket: carrierMediaSink.conn
 // is already typed as the unexported wsWriter interface specifically so
-// tests can fake it (see output.go's doc comment on wsWriter, and
-// output_test.go's fakeWSWriter, which does the same for
-// dataPlaneOutput/controlPlaneOutput). HandleStreamRealtime takes the carrier
+// tests can fake it. HandleStreamRealtime takes the carrier
 // connection as a concrete *websocket.Conn, so reaching this path through it
 // would mean forcing a real socket write to fail — racy against TCP write
 // buffering — or widening HandleStreamRealtime's public signature to accept
