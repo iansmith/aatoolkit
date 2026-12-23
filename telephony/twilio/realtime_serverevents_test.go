@@ -14,7 +14,7 @@ import (
 //
 // Bridge.Run's switch only routes four event types anywhere a consumer can
 // see (Media, Clear, Transcripts); everything else — EventSpeechStopped is
-// the ticket's own example — fell into default: and vanished. WithServerEventChan
+// the ticket's own example — fell into default: and vanished. WithServerEventChanFor
 // / WithServerEventChanFor mirror WithTranscriptChan / WithTranscriptChanFor
 // exactly, for the same two reasons those exist:
 //
@@ -62,7 +62,7 @@ func TestServerEventChan_UnmodelledEventReachesConsumerWithRaw(t *testing.T) {
 	ch := make(chan ServerEvent, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithServerEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withServerEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	serverEventItemID(t, be, "only-call")
@@ -82,7 +82,7 @@ func TestServerEventChan_ConsumerThatNeverReadsDoesNotStallAudio(t *testing.T) {
 	ch := make(chan ServerEvent, 1) // deliberately tiny, and never drained further
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithServerEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withServerEventChan(ch)))
 	waitBackendReady(t, be, h)
 	seen := h.countMediaFrames(t)
 
@@ -118,7 +118,7 @@ func TestServerEventChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer(t *testin
 
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
-		WithServerEventChan(ch),
+		withServerEventChan(ch),
 		WithIdleTimeout(idleGapTimeout),
 	))
 	waitBackendReady(t, be, h)
@@ -144,7 +144,7 @@ func TestServerEventChan_EngineNeverClosesTheConsumersChannel(t *testing.T) {
 
 	for _, itemID := range []string{"first-call", "second-call"} {
 		be := newFakeRealtimeBackend(t)
-		h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithServerEventChan(ch)))
+		h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withServerEventChan(ch)))
 		waitBackendReady(t, be, h)
 
 		serverEventItemID(t, be, itemID)
@@ -169,7 +169,7 @@ func TestServerEventChan_EngineNeverClosesTheConsumersChannel(t *testing.T) {
 // absolute count.
 //
 // It also drains one event per call in the "with consumer" run before letting
-// the rest flood unread — otherwise an inert WithServerEventChan option would
+// the rest flood unread — otherwise an inert WithServerEventChanFor option would
 // spawn nothing on either side of the comparison and pass this test having
 // wired up nothing at all.
 //
@@ -191,7 +191,7 @@ func TestServerEventChan_NoGoroutineOutlivesCallAndEventsActuallyFlow(t *testing
 				// below: the consumer is present and permanently behind,
 				// which is the worst case.
 				ch = make(chan ServerEvent, 1)
-				opts = append(opts, WithServerEventChan(ch))
+				opts = append(opts, withServerEventChan(ch))
 			}
 			h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), opts...))
 			waitBackendReady(t, be, h)
@@ -254,7 +254,7 @@ func TestServerEventChan_DropIsLogged(t *testing.T) {
 	ch := make(chan ServerEvent, 1) // tiny, never drained
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithServerEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withServerEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	for i := 0; i < 20; i++ {
@@ -291,7 +291,7 @@ func TestServerEventChan_AbsentOptionIsTodaysBehaviour(t *testing.T) {
 // TestServerEventChanFor_VariesPerCallThroughOneHandler mirrors
 // TestSessionUpdate_InstructionsVaryPerCallThroughOneHandler: two calls
 // through the SAME handler must route to two different channels, which is
-// the assertion WithServerEventChan's constant channel cannot satisfy.
+// the assertion WithServerEventChanFor's constant channel cannot satisfy.
 func TestServerEventChanFor_VariesPerCallThroughOneHandler(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 

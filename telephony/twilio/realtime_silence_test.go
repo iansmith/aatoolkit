@@ -271,7 +271,7 @@ func TestFarewell_CarrierAudioRecordsAreMarkedFarewell(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 	h := silenceHarness(t, be.url(),
 		WithIdleTimeout(idleTimeout),
-		WithCarrierAudioChan(ch),
+		withCarrierAudioChan(ch),
 		WithFillerAudio(FillerConfig{Loop: fillerTestLoop(), Delay: fillerTestDelay}),
 		WithFarewellAudio(farewellTestClip()))
 	wire := h.captureCarrierWire(t)
@@ -546,7 +546,7 @@ func TestFarewell_MarkIsNotReportedOnTheConsumersEchoChannel(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 	h := silenceHarness(t, be.url(),
 		WithIdleTimeout(idleTimeout),
-		WithMarkEchoChan(echoes),
+		withMarkEchoChan(echoes),
 		WithFarewellAudio(farewellTestClip()))
 	wire := h.captureCarrierWire(t)
 

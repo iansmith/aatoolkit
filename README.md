@@ -44,15 +44,15 @@ The engine is a thin, careful relay between the phone carrier and the backend:
   `twilio.Server.HandleStream`.
 - **No transcoding.** Twilio's base64 G.711 μ-law goes to the backend as-is, and the reply
   audio comes back the same way. Barge-in is forwarded as a carrier `clear`.
-- **Per-call identity.** `WithInstructions[For]` sets the persona, `WithVoice` the voice,
-  `WithTools` the tool schemas (passed through byte-for-byte), and `WithSessionID[For]` a
+- **Per-call identity.** `WithInstructionsFor` sets the persona, `WithVoice` the voice,
+  `WithTools` the tool schemas (passed through byte-for-byte), and `WithSessionID` a
   session id the speech-to-speech server forwards on each LLM request as `X-Client-Session-Id`, so a proxy can
   tie requests to the call.
 - **Observe everything.** Channels for transcripts (`WithTranscriptChan`), every server event
-  (`WithServerEventChan`), inbound caller audio, and every payload sent to the carrier.
+  (`WithServerEventChanFor`), inbound caller audio, and every payload sent to the carrier.
 - **Steer mid-call.** Send your own client events (e.g. tool results) with
-  `WithClientEventChan`, change the voice with `WithVoiceUpdateChan`, and use
-  `WithMarkRequestChan` / `WithMarkEchoChan` to learn when the caller has actually *heard*
+  `WithClientEventChanFor`, change the voice with `WithVoiceUpdateChan`, and use
+  `WithMarkRequestChanFor` / `WithMarkEchoChanFor` to learn when the caller has actually *heard*
   a reply.
 - **Call hygiene.** `WithFillerAudio` plays a hold loop while the model is thinking or
   running a tool, `WithIdleTimeout` ends calls whose backend has gone quiet, and
@@ -66,7 +66,7 @@ The **backend's** VAD and turn-taking run the conversation; the engine has none 
 ```go
 srv.HandleStream = func(ctx context.Context, conn *websocket.Conn, start twilio.Frame) error {
     return twilio.HandleStreamRealtime(ctx, conn, start, "ws://localhost:8765/v1/realtime",
-        twilio.WithInstructions("You are a friendly receptionist."),
+        twilio.WithInstructionsFor(func(twilio.Frame) string { return "You are a friendly receptionist." }),
         twilio.WithIdleTimeout(30*time.Second),
     )
 }

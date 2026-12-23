@@ -117,15 +117,14 @@ type realtimeConfig struct {
 	// call arrives, however the options were built.
 	instructionsFor func(start Frame) string
 
-	// voice is the constant case, like instructionsFor's non-"For" sibling
-	// WithInstructions: a plain string rather than a per-call resolver.
-	// Before this field, Instructions was the only session field this engine
-	// exposed; a general session-config passthrough is explicitly out of
-	// scope (it would let a consumer reconfigure turn-taking, which this
-	// engine has opinions about), so voice is added as its own field rather
-	// than opening that passthrough. Voice does not touch turn-taking. With
-	// no stated need to vary it per call, there is no WithVoiceFor to go
-	// with it.
+	// voice is the constant case: a plain string rather than a per-call
+	// resolver. Before this field, Instructions was the only session field
+	// this engine exposed; a general session-config passthrough is
+	// explicitly out of scope (it would let a consumer reconfigure
+	// turn-taking, which this engine has opinions about), so voice is added
+	// as its own field rather than opening that passthrough. Voice does not
+	// touch turn-taking. With no stated need to vary it per call, there is
+	// no WithVoiceFor to go with it.
 	//
 	// This is the voice the call OPENS with, not the voice for its whole
 	// life: voiceUpdateChanFor below carries mid-call changes, taking the
@@ -138,7 +137,7 @@ type realtimeConfig struct {
 	tools json.RawMessage
 
 	// sessionIDFor mirrors instructionsFor — resolved per call, for the same
-	// reason — rather than voice's plain value. See WithSessionIDFor.
+	// reason — rather than voice's plain value.
 	sessionIDFor func(start Frame) string
 
 	transcriptChanFor func(start Frame) chan<- Transcript
@@ -414,11 +413,11 @@ var ErrIdleTimeout = errors.New("twilio: realtime: idle timeout")
 // Server.ServeStreams discards a handler's error.
 //
 // The engine's marks are its own. They are never delivered on
-// WithMarkEchoChan, and an echo of one that arrives after its bound has fired
-// is not logged as unmatched. A mark the carrier fails to echo in time logs
-// the same "did not honor mark protocol" line a consumer's does. A playout
-// mark whose write fails ends the call with an error naming the playout mark
-// send, as a consumer mark's failed write does.
+// WithMarkEchoChanFor, and an echo of one that arrives after its bound has
+// fired is not logged as unmatched. A mark the carrier fails to echo in time
+// logs the same "did not honor mark protocol" line a consumer's does. A
+// playout mark whose write fails ends the call with an error naming the
+// playout mark send, as a consumer mark's failed write does.
 //
 // One value for every call this handler serves. There is no "For" twin, for
 // the reason WithFarewellAudio has none: no stated need varies it per caller.
@@ -459,16 +458,6 @@ var ErrCallerSilenceTimeout = errors.New("twilio: realtime: caller silence timeo
 // caller.
 func WithFarewellAudio(clip []byte) RealtimeOption {
 	return func(c *realtimeConfig) { c.farewell = clip }
-}
-
-// WithInstructions sets one session persona for every call this option is
-// applied to. It is the constant case, and it is sugar for WithInstructionsFor
-// with a function that ignores the call.
-//
-// Empty text sends no instructions field at all, which is byte-for-byte the
-// handshake a caller supplying no option gets.
-func WithInstructions(text string) RealtimeOption {
-	return WithInstructionsFor(func(Frame) string { return text })
 }
 
 // WithVoice sets the backend's output voice for every call this option is
@@ -517,45 +506,15 @@ func WithTools(tools json.RawMessage) RealtimeOption {
 //
 // Empty (the default) omits the field entirely, which is byte-for-byte the
 // handshake a caller supplying no option gets — the same rule WithVoice,
-// WithInstructions and WithTools all state.
+// WithInstructionsFor and WithTools all state.
 //
 // ONE identifier for every call this option is applied to, which is the right
 // shape only where the option slice is built per call — realtime.WithSessionID
-// carries that argument in full and this comment does not repeat it.
-//
-// What is specific to THIS layer: a handler may bind its options once and
-// replay them for every call it serves, and then an identifier supplied here
-// is per-process and every concurrent caller announces the same session — the
-// precise collision the field exists to prevent. Use WithSessionIDFor there.
-//
-// This is sugar over WithSessionIDFor, exactly as WithInstructions is over
-// WithInstructionsFor.
+// carries that argument in full and this comment does not repeat it. A handler
+// that binds its options once and replays them would have every concurrent
+// caller announce the same session, the collision the field exists to prevent.
 func WithSessionID(id string) RealtimeOption {
-	return WithSessionIDFor(func(Frame) string { return id })
-}
-
-// WithSessionIDFor resolves the consumer's session identifier when the call
-// arrives, rather than binding one for the life of the handler.
-//
-// This is the form for a handler that serves every call from one bound option
-// slice, and the reason it exists is the reason WithInstructionsFor exists:
-// there a session identifier fixed at construction would be shared by every
-// concurrent caller. A backend keying per-session state on it would then serve
-// one caller's context to another — which is the failure the identifier was
-// added to make impossible.
-//
-// fn receives the call's start Frame, whose CallSID, StreamSID and From are
-// the keys a consumer looks its own minted identifier up by. It is a LOOKUP,
-// not a derivation: this engine cannot compute a consumer's identifier and
-// does not try, exactly as instructionsFor does not derive a persona from
-// the frame.
-//
-// fn is called once per call, on the goroutine handling it, before the dial.
-// Returning "" omits the field for that call, which is byte-for-byte the
-// handshake a caller supplying no option gets. Supplying no option at all is
-// the same case, resolved in one place by realtimeConfig.sessionID.
-func WithSessionIDFor(fn func(start Frame) string) RealtimeOption {
-	return func(c *realtimeConfig) { c.sessionIDFor = fn }
+	return func(c *realtimeConfig) { c.sessionIDFor = func(Frame) string { return id } }
 }
 
 // WithTranscriptChan delivers each transcript the backend produces, partial and
@@ -563,8 +522,8 @@ func WithSessionIDFor(fn func(start Frame) string) RealtimeOption {
 // them, which is what it did before this existed.
 //
 // The consumer owns ch: its buffer, its reader, and its lifetime. The engine
-// NEVER closes it, so it may be reused across calls and a reader is never handed
-// a spurious zero value.
+// NEVER closes it, so it may be reused across calls and a reader is never
+// handed a spurious zero value.
 //
 // Delivery is non-blocking. When ch is full the transcript is DROPPED. Every
 // drop is counted and the count is logged at the bounded rate realtime.LogDrop
@@ -604,11 +563,12 @@ func WithTranscriptChanFor(fn func(start Frame) chan<- Transcript) RealtimeOptio
 	return func(c *realtimeConfig) { c.transcriptChanFor = fn }
 }
 
-// WithServerEventChan delivers every backend server event to ch, mirroring
-// WithTranscriptChan — including event types this engine does not model into
-// a transcript or a media/clear call, carried with Raw set to the whole frame
-// as it arrived. Without it those events are observed only by Bridge.Activity
-// and otherwise dropped, which is what happens before this existed.
+// WithServerEventChanFor delivers every backend server event to the channel
+// fn returns for the call (ch, below) — including event types this engine
+// does not model into a transcript or a media/clear call, carried with Raw
+// set to the whole frame as it arrived. Without it those events are observed
+// only by Bridge.Activity and otherwise dropped, which is what happens before
+// this existed.
 //
 // The consumer owns ch: its buffer, its reader, and its lifetime. The engine
 // NEVER closes it, so it may be reused across calls and a reader is never
@@ -624,83 +584,48 @@ func WithTranscriptChanFor(fn func(start Frame) chan<- Transcript) RealtimeOptio
 // Bridge.Events() and leave this engine goroutine parked past the end of the
 // call — a bounded loss turned into a total one, plus a leak.
 //
-// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
-// call their handler serves; two calls running concurrently through the same
-// ch interleave their events on it, and ServerEvent carries no call identity,
-// so the consumer cannot tell which call produced which. For calls that can
-// overlap, use WithServerEventChanFor and give each call its own channel.
-func WithServerEventChan(ch chan<- ServerEvent) RealtimeOption {
-	return WithServerEventChanFor(func(Frame) chan<- ServerEvent { return ch })
-}
-
-// WithServerEventChanFor resolves the destination when the call arrives, from
-// the start frame — so a consumer can route calls to different channels.
-// Mirrors WithTranscriptChanFor.
-//
-// A nil function, or one returning nil, means no consumer.
+// fn is called with the call's start frame when the call arrives, so a consumer
+// can give each call its own channel. A nil function, or one returning nil,
+// means no consumer.
 func WithServerEventChanFor(fn func(start Frame) chan<- ServerEvent) RealtimeOption {
 	return func(c *realtimeConfig) { c.serverEventChanFor = fn }
 }
 
-// WithCarrierAudioChan delivers a record of every payload the engine sends to
-// the carrier — media and clears alike — to ch, mirroring WithServerEventChan:
-// the consumer owns ch (its buffer, its reader, its lifetime), the engine
-// NEVER closes it, and delivery is non-blocking — a full ch drops the record,
-// counted and logged, rather than parking the goroutine that also drives
-// carrier audio.
+// WithCarrierAudioChanFor delivers a record of every payload the engine sends
+// to the carrier — media and clears alike — to the channel fn returns for the
+// call (ch, below), mirroring WithServerEventChanFor: the consumer owns ch
+// (its buffer, its reader, its lifetime), the engine NEVER closes it, and
+// delivery is non-blocking — a full ch drops the record, counted and logged,
+// rather than parking the goroutine that also drives carrier audio.
 //
 // Without this option the engine sends carrier audio exactly as it does
 // today, with no observer.
 //
-// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
-// call their handler serves; two calls running concurrently through the same
-// ch interleave their carrier audio on it, and CarrierAudio carries no call
-// identity, so the consumer cannot tell which call produced which. For calls
-// that can overlap, use WithCarrierAudioChanFor and give each call its own
-// channel.
-func WithCarrierAudioChan(ch chan<- CarrierAudio) RealtimeOption {
-	return WithCarrierAudioChanFor(func(Frame) chan<- CarrierAudio { return ch })
-}
-
-// WithCarrierAudioChanFor resolves the destination when the call arrives,
-// from the start frame — so a consumer can route different calls to
-// different channels. Mirrors WithServerEventChanFor.
-//
-// A nil function, or one returning nil, means no consumer.
+// fn is called with the call's start frame when the call arrives. A nil
+// function, or one returning nil, means no consumer.
 func WithCarrierAudioChanFor(fn func(start Frame) chan<- CarrierAudio) RealtimeOption {
 	return func(c *realtimeConfig) { c.carrierAudioChanFor = fn }
 }
 
-// WithInboundAudioChan delivers each inbound media payload (base64 μ-law, as
-// on the wire) to ch. Non-blocking: a full ch drops the frame rather than
-// stalling the carrier pump. The engine never closes ch, so a consumer may
-// reuse it across sequential calls.
+// WithInboundAudioChanFor delivers each inbound media payload (base64 μ-law,
+// as on the wire) to the channel fn returns for the call (ch, below).
+// Non-blocking: a full ch drops the frame rather than stalling the carrier
+// pump. The engine never closes ch, so a consumer may reuse it across
+// sequential calls.
 //
 // Observation is independent of forwarding: a dropped observation still
 // reaches the backend. Without this option, inbound is forwarded exactly as
 // today, with no observer.
 //
-// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
-// call their handler serves; two calls running concurrently through the same
-// ch splice their μ-law frames into one stream with no boundary and no call
-// identity, so anything decoding or transcribing it gets two callers' voices
-// merged. For calls that can overlap, use WithInboundAudioChanFor and give
-// each call its own channel.
-func WithInboundAudioChan(ch chan<- string) RealtimeOption {
-	return WithInboundAudioChanFor(func(Frame) chan<- string { return ch })
-}
-
-// WithInboundAudioChanFor resolves the destination when the call arrives,
-// from the start frame — so a consumer can route different calls to
-// different channels. Mirrors WithCarrierAudioChanFor.
-//
-// A nil function, or one returning nil, means no consumer.
+// fn is called with the call's start frame when the call arrives. A nil
+// function, or one returning nil, means no consumer.
 func WithInboundAudioChanFor(fn func(start Frame) chan<- string) RealtimeOption {
 	return func(c *realtimeConfig) { c.inboundAudioChanFor = fn }
 }
 
-// WithClientEventChan lets a consumer send its own events to the backend for
-// the whole life of one call: ch is read, and every value read from it is
+// WithClientEventChanFor lets a consumer send its own events to the backend
+// for the whole life of one call: the channel fn returns for the call (ch,
+// below) is read, and every value read from it is
 // forwarded to the backend via realtime.Client.Send, byte-for-byte, exactly
 // as the consumer supplied it, with one exception. This package does not
 // model, validate, or interpret what a consumer puts on ch — a
@@ -726,13 +651,13 @@ func WithInboundAudioChanFor(fn func(start Frame) chan<- string) RealtimeOption 
 // session.update a consumer sends by mistake, not as a gate against one
 // spelled to get past it.
 //
-// The arrows reverse here relative to WithTranscriptChan and
-// WithServerEventChan: the consumer writes, the engine reads. The engine
-// never blocks waiting for a value, survives ch never being written to for
-// the whole call, and never requires ch to be closed — a consumer that never
-// sends is exactly today's behavior, byte-for-byte. The read lives in the
-// same select loop HandleStreamRealtime already runs, so no goroutine is ever
-// spawned to service ch and none can outlive the call.
+// The arrows reverse here relative to WithServerEventChanFor: the consumer
+// writes, the engine reads. The engine never blocks waiting for a value,
+// survives ch never being written to for the whole call, and never requires
+// ch to be closed — a consumer that never sends is exactly today's behavior,
+// byte-for-byte. The read lives in the same select loop HandleStreamRealtime
+// already runs, so no goroutine is ever spawned to service ch and none can
+// outlive the call.
 //
 // That leak-freedom is the ENGINE's, not the consumer's, and the distinction
 // is another consequence of the reversal. Once the call ends nothing reads ch
@@ -742,19 +667,6 @@ func WithInboundAudioChanFor(fn func(start Frame) chan<- string) RealtimeOption 
 // sending. Buffer ch, or select the send against a done signal the consumer
 // closes when its own call returns. The engine cannot raise that signal,
 // precisely because ch is the consumer's.
-//
-// ONE ch SERVES ONE CALL AT A TIME, and that is the consequence of the
-// reversal that bites. On the engine-writes options a single ch shared by
-// concurrent calls fans IN — safe from data races and misdelivery, but the
-// interleaved stream carries no call identity, so a consumer cannot tell which
-// call produced which record; those options document the hazard individually.
-// Here it fans OUT, and a channel value goes to exactly ONE receiver. Two
-// calls running concurrently off the same ch therefore SPLIT the stream
-// between them at random: an event the consumer meant for one call is
-// forwarded to the other call's backend, and nothing reports it. Reuse across
-// SEQUENTIAL calls is fine — the engine never closes ch. For calls that can
-// overlap, which is what a handler reusing one option slice serves, use
-// WithClientEventChanFor and give each call its own channel.
 //
 // A value read from ch does NOT reset the idle timer armed by
 // WithIdleTimeout: only backend activity does. A consumer that sends steadily
@@ -773,17 +685,10 @@ func WithInboundAudioChanFor(fn func(start Frame) chan<- string) RealtimeOption 
 // forwarding read shares HandleStreamRealtime's select loop with every other
 // way the call can end, so an unbounded write here would silence the idle
 // timer and the carrier hangup along with itself.
-func WithClientEventChan(ch <-chan json.RawMessage) RealtimeOption {
-	return WithClientEventChanFor(func(Frame) <-chan json.RawMessage { return ch })
-}
-
-// WithClientEventChanFor resolves the source when the call arrives, from the
-// start frame — so a consumer can route different calls to different
-// channels. Mirrors WithServerEventChanFor, direction reversed.
 //
-// A nil function, or one returning nil, means no consumer: the engine never
-// reads anything beyond what it already reads, exactly as with no option at
-// all.
+// fn is called with the call's start frame when the call arrives. A nil
+// function, or one returning nil, means no consumer: the engine never reads
+// anything beyond what it already reads, exactly as with no option at all.
 func WithClientEventChanFor(fn func(start Frame) <-chan json.RawMessage) RealtimeOption {
 	return func(c *realtimeConfig) { c.clientEventChanFor = fn }
 }
@@ -800,7 +705,7 @@ func WithClientEventChanFor(fn func(start Frame) <-chan json.RawMessage) Realtim
 // consumer cannot reach the rest of the session config through this seam even
 // by mistake, which is what lets the seam exist at all — the general
 // session-config passthrough WithVoice's doc rules out stays shut, and
-// WithClientEventChan's refusal of a consumer-supplied session.update is
+// WithClientEventChanFor's refusal of a consumer-supplied session.update is
 // untouched. The two are halves of one policy: session config changes through
 // this package's own options, never through consumer-supplied event bytes.
 //
@@ -817,44 +722,32 @@ func WithClientEventChanFor(fn func(start Frame) <-chan json.RawMessage) Realtim
 //
 // Closing ch is not an error and does not end the call — the engine simply
 // stops reading it. A send that never completes is bounded rather than waited
-// on, exactly as WithClientEventChan's is and for the same reason: the read
+// on, exactly as WithClientEventChanFor's is and for the same reason: the read
 // shares HandleStreamRealtime's select loop with every other way the call can
 // end, so an unbounded write here would silence the idle timer and the
 // carrier hangup along with itself. A send that FAILS is logged, and the call
 // ends with a non-nil error — the same ending path as the backend going away,
 // because this transport's writer poisons itself after one write error.
 //
-// Everything WithClientEventChan's doc says about the reversed arrow — the
-// consumer writes, the engine reads — holds here unchanged, because it is the
-// same reversal, and the two consequences that bite are stated there in full
-// rather than restated here. In short: the engine's leak-freedom is not the
-// CONSUMER's, so a consumer parked in a send on an unbuffered or full ch when
-// the call ends stays parked forever; and ONE ch SERVES ONE CALL AT A TIME, so
-// two calls running concurrently off the same ch split the stream between them
-// at random — a voice meant for one caller silently changes the other caller's
-// instead. A handler that binds its options once reuses this one for every
-// call, so for calls that can overlap use WithVoiceUpdateChanFor and give each
-// call its own channel.
-func WithVoiceUpdateChan(ch <-chan string) RealtimeOption {
-	return WithVoiceUpdateChanFor(func(Frame) <-chan string { return ch })
-}
-
-// WithVoiceUpdateChanFor resolves the source when the call arrives, from the
-// start frame — so a consumer can route different calls to different
-// channels. Mirrors WithClientEventChanFor.
+// Everything WithClientEventChanFor's doc says about the reversed arrow — the
+// consumer writes, the engine reads — holds here unchanged. In short: the
+// engine's leak-freedom is not the CONSUMER's, so a consumer parked in a send
+// on an unbuffered or full ch when the call ends stays parked forever. A value
+// goes to one reader only, so give each call its own channel.
 //
-// A nil function, or one returning nil, means no consumer: the engine never
-// sends a mid-call session.update at all, and the frames the backend receives
-// are byte-for-byte what it receives with no option supplied.
-func WithVoiceUpdateChanFor(fn func(start Frame) <-chan string) RealtimeOption {
-	return func(c *realtimeConfig) { c.voiceUpdateChanFor = fn }
+// A nil channel means no consumer: the engine never sends a mid-call
+// session.update at all, and the frames the backend receives are byte-for-byte
+// what it receives with no option supplied.
+func WithVoiceUpdateChan(ch <-chan string) RealtimeOption {
+	return func(c *realtimeConfig) { c.voiceUpdateChanFor = func(Frame) <-chan string { return ch } }
 }
 
-// WithMarkRequestChan lets a consumer ask "has everything I sent to the
-// carrier actually played yet?" (AATK-105): every non-empty name read from ch
-// is written to the carrier as a Twilio mark, placed AFTER every media frame
-// the engine had already written, and the carrier echoes it back once that
-// audio has finished playing. WithMarkEchoChan is where the echo arrives.
+// WithMarkRequestChanFor lets a consumer ask "has everything I sent to the
+// carrier actually played yet?" (AATK-105): every non-empty name read from the
+// channel fn returns for the call (ch, below) is written to the carrier as a
+// Twilio mark, placed AFTER every media frame the engine had already written,
+// and the carrier echoes it back once that audio has finished playing.
+// WithMarkEchoChanFor is where the echo arrives.
 //
 // The backend owns playback here, so without this option nothing local
 // consumes marks and an inbound one is dropped. A consumer can still have a
@@ -883,40 +776,30 @@ func WithVoiceUpdateChanFor(fn func(start Frame) <-chan string) RealtimeOption {
 //
 // A write that fails is logged and ends the call with a non-nil error, and one
 // that never completes is bounded rather than waited on — both exactly as
-// WithClientEventChan's are, and for the reasons stated there.
+// WithClientEventChanFor's are, and for the reasons stated there.
 //
-// Everything WithClientEventChan's doc says about the reversed arrow — the
+// Everything WithClientEventChanFor's doc says about the reversed arrow — the
 // consumer writes, the engine reads — holds here unchanged. In short: the
 // engine's leak-freedom is not the CONSUMER's, so a consumer parked in a send
-// on an unbuffered or full ch when the call ends stays parked forever; and ONE
-// ch SERVES ONE CALL AT A TIME, so two concurrent calls off the same ch split
-// the stream between them at random — a mark meant for one caller is written
-// to the other caller's carrier instead. A handler that binds its options once
-// reuses this one for every call, so for calls that can overlap use
-// WithMarkRequestChanFor and give each call its own channel.
+// on an unbuffered or full ch when the call ends stays parked forever.
 //
-// Supplying neither this nor WithMarkEchoChan is byte-for-byte today's
+// Supplying neither this nor WithMarkEchoChanFor is byte-for-byte today's
 // behavior: no mark of the consumer's is written, and an inbound mark frame
 // matching none of the engine's own is still ignored. The engine's own marks —
 // WithFarewellAudio's and WithCallerSilenceTimeout's — are written when those
 // options are set, whatever the consumer chose here.
-func WithMarkRequestChan(ch <-chan string) RealtimeOption {
-	return WithMarkRequestChanFor(func(Frame) <-chan string { return ch })
-}
-
-// WithMarkRequestChanFor resolves the source when the call arrives, from the
-// start frame — so a consumer can route different calls to different channels.
-// Mirrors WithVoiceUpdateChanFor.
 //
-// A nil function, or one returning nil, means no consumer: the engine writes
-// no mark at all.
+// fn is called with the call's start frame when the call arrives. A nil
+// function, or one returning nil, means no consumer: the engine writes no mark
+// at all.
 func WithMarkRequestChanFor(fn func(start Frame) <-chan string) RealtimeOption {
 	return func(c *realtimeConfig) { c.markRequestChanFor = fn }
 }
 
-// WithMarkEchoChan delivers each resolved mark to ch: the carrier has finished
-// playing everything written ahead of that mark. It is the answer half of
-// WithMarkRequestChan, and it mirrors WithCarrierAudioChan — the consumer owns
+// WithMarkEchoChanFor delivers each resolved mark to the channel fn returns for
+// the call (ch, below): the carrier has finished playing everything written
+// ahead of that mark. It is the answer half of WithMarkRequestChanFor, and it
+// mirrors WithCarrierAudioChanFor — the consumer owns
 // ch (its buffer, its reader, its lifetime), the engine NEVER closes it, and
 // delivery is non-blocking, so a full ch drops the record (counted and logged)
 // rather than parking an engine goroutine.
@@ -939,23 +822,9 @@ func WithMarkRequestChanFor(fn func(start Frame) <-chan string) RealtimeOption {
 // channel as the only way its wait can finish — the call ending is the other,
 // and it is the consumer's own context that ends it.
 //
-// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
-// call their handler serves; two calls running concurrently through the same
-// ch receive each other's echoes, and MarkEcho carries only a name, not a call
-// identity. If both calls request a mark with the same name, the consumer's
-// waiter for one call reads the other's echo — hanging up a caller mid-word,
-// which is the failure the mark seam was built to prevent. For calls that can
-// overlap, use WithMarkEchoChanFor and give each call its own channel.
-func WithMarkEchoChan(ch chan<- MarkEcho) RealtimeOption {
-	return WithMarkEchoChanFor(func(Frame) chan<- MarkEcho { return ch })
-}
-
-// WithMarkEchoChanFor resolves the destination when the call arrives, from the
-// start frame — so a consumer can route different calls to different channels.
-// Mirrors WithCarrierAudioChanFor.
-//
-// A nil function, or one returning nil, means no consumer: a requested mark is
-// still written and still tracked, but its resolution goes nowhere.
+// fn is called with the call's start frame when the call arrives. A nil
+// function, or one returning nil, means no consumer: a requested mark is still
+// written and still tracked, but its resolution goes nowhere.
 func WithMarkEchoChanFor(fn func(start Frame) chan<- MarkEcho) RealtimeOption {
 	return func(c *realtimeConfig) { c.markEchoChanFor = fn }
 }
@@ -984,35 +853,16 @@ func WithMarkEchoChanFor(fn func(start Frame) chan<- MarkEcho) RealtimeOption {
 // Unset, or supplied with a zero Delay or an empty Loop, this is inert — no
 // goroutine, no timer, and a carrier wire byte-identical to a call that never
 // named the option. See FillerConfig for what the two fields mean.
-//
-// One config for every call this handler serves. A consumer that needs the
-// loop or the delay to vary by caller should use WithFillerAudioFor.
 func WithFillerAudio(cfg FillerConfig) RealtimeOption {
-	return WithFillerAudioFor(func(Frame) FillerConfig { return cfg })
-}
-
-// WithFillerAudioFor resolves the filler config when the call arrives, from
-// the start frame. Mirrors WithMarkEchoChanFor and every other per-call
-// resolver on this path: one option slice may serve every call, so this is the
-// only way to vary them per caller.
-//
-// fn is called once per call, on the goroutine that sets the call up, before
-// any audio flows. A resolver returning the zero FillerConfig is the same as
-// no option at all.
-func WithFillerAudioFor(fn func(start Frame) FillerConfig) RealtimeOption {
-	return func(c *realtimeConfig) { c.fillerFor = fn }
+	return func(c *realtimeConfig) { c.fillerFor = func(Frame) FillerConfig { return cfg } }
 }
 
 // WithInstructionsFor resolves the session persona when the call arrives, from
 // the start frame — which carries the caller identity, so a consumer can vary
 // the persona per caller.
 //
-// Prefer this over WithInstructions wherever the text is not a constant. Where
-// a handler binds its options once and reuses them for every call it serves,
-// passing a function is what makes the text per-call rather than per-process.
-// Where the options are built for each call the distinction does not arise.
-//
-// A nil function, or one returning empty, sends no instructions field.
+// A nil function, or one returning empty, sends no instructions field, which is
+// byte-for-byte the handshake a caller supplying no option gets.
 func WithInstructionsFor(fn func(start Frame) string) RealtimeOption {
 	return func(c *realtimeConfig) { c.instructionsFor = fn }
 }

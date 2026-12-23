@@ -215,7 +215,7 @@ func WithVoice(name string) DialOption {
 // — one Dial, one session, one identifier. Able, not forced; hoisting an
 // option slice to a package variable would still share one identifier across
 // dials. That is a property of this layer rather than a general one, and the
-// layer that does bind options once has twilio.WithSessionIDFor for it.
+// layer that does bind options once says so on twilio.WithSessionID.
 func WithSessionID(id string) DialOption {
 	return func(c *dialConfig) { c.sessionID = id }
 }

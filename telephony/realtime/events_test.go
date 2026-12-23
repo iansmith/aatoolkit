@@ -8,8 +8,8 @@ import (
 
 // Phase 0 tests for AATK-81 ("Surface unmodelled backend events to the
 // consumer") at the realtime package level: ServerEvent.Raw and
-// Bridge.Events(). The twilio-level WithServerEventChan/WithServerEventChanFor
-// pair lives in telephony/twilio/realtime_serverevents_test.go.
+// Bridge.Events(). The twilio-level WithServerEventChanFor
+// tests live in telephony/twilio/realtime_serverevents_test.go.
 
 // --- ServerEvent.Raw ---------------------------------------------------------
 

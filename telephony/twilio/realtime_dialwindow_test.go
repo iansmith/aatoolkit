@@ -29,7 +29,7 @@ var dialWindowResolvers = []struct {
 	with func(fn func(start Frame) string) RealtimeOption
 }{
 	{"instructions", WithInstructionsFor},
-	{"session ID", WithSessionIDFor},
+	{"session ID", withSessionIDFor},
 }
 
 // dialBudget is what recordDialBudget saw at dial entry.

@@ -42,52 +42,6 @@ func TestSessionUpdate_CarriesSuppliedSessionID(t *testing.T) {
 	}
 }
 
-// TestSessionUpdate_SessionIDVariesPerCallThroughOneHandler is the assertion
-// a string-only option cannot satisfy, and the reason WithSessionIDFor
-// exists. It mirrors TestSessionUpdate_InstructionsVaryPerCallThroughOneHandler
-// exactly, because the hazard is the same one.
-//
-// NewStreamHandler binds its options at construction and reuses them for
-// every call it serves, so a plain per-handler string is per-PROCESS on that
-// path. For a session identifier that is the precise failure the field exists
-// to prevent: two concurrent callers would both announce the same session,
-// and a backend keying per-session state on it would serve one caller's
-// context to the other. Two calls through ONE handler must carry different
-// identifiers.
-func TestSessionUpdate_SessionIDVariesPerCallThroughOneHandler(t *testing.T) {
-	be := newFakeRealtimeBackend(t)
-
-	calls := 0
-	handler := NewStreamHandler(be.url(), WithSessionIDFor(func(start Frame) string {
-		// WithSessionIDFor's doc promises fn receives THE CALL'S start frame,
-		// and calls that frame's CallSID the key a consumer looks its own
-		// identifier up by. Without this assertion that promise is invisible
-		// to the suite: resolving with a zero Frame instead of the call's
-		// passes every other test here, because none of them read the frame.
-		if start.CallSID == "" {
-			t.Errorf("resolver must receive the call's start frame, got a zero Frame")
-		}
-		calls++
-		if calls == 1 {
-			return "sess-first"
-		}
-		return "sess-second"
-	}))
-
-	newRealtimeHarnessWith(t, handler)
-	waitHandshakes(t, be, 1, 5*time.Second)
-	newRealtimeHarnessWith(t, handler)
-	waitHandshakes(t, be, 2, 5*time.Second)
-
-	first, second := be.handshake(0), be.handshake(1)
-	if !strings.Contains(first, `"client_session_id":"sess-first"`) {
-		t.Fatalf("first call must carry its own session ID, got %s", first)
-	}
-	if !strings.Contains(second, `"client_session_id":"sess-second"`) {
-		t.Fatalf("second call through the SAME handler must carry its own session ID, got %s", second)
-	}
-}
-
 // --- observable behavior 2, frozen-literal form -----------------------------
 
 // TestSessionUpdate_WithEmptySessionIDIsByteIdenticalToToday is the ticket's

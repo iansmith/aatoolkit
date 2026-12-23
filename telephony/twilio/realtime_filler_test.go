@@ -576,7 +576,7 @@ func TestFiller_UnsetWritesNothingWhileTheBackendIsSilent(t *testing.T) {
 // tell the loop from the reply, and the run of filler-marked records is what
 // says exactly when the loop played.
 //
-// The flag goes on WithCarrierAudioChan's records, which carry every payload
+// The flag goes on WithCarrierAudioChanFor's records, which carry every payload
 // the sink writes.
 func TestFiller_CarrierAudioRecordsAreMarkedFiller(t *testing.T) {
 	ch := make(chan CarrierAudio, 128)
@@ -584,7 +584,7 @@ func TestFiller_CarrierAudioRecordsAreMarkedFiller(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, func(ctx context.Context, conn *websocket.Conn, start Frame) error {
 		return HandleStreamRealtime(ctx, conn, start, be.url(),
-			WithCarrierAudioChan(ch),
+			withCarrierAudioChan(ch),
 			WithFillerAudio(FillerConfig{Loop: fillerTestLoop(), Delay: fillerTestDelay}))
 	})
 	waitBackendReady(t, be, h)
@@ -720,41 +720,6 @@ func TestFiller_StopsOnTurnEndingResponseDone(t *testing.T) {
 		if r.clear {
 			t.Fatalf("a turn-ending response.done must stop the loop without a clear:\n%+v", wire())
 		}
-	}
-}
-
-// --- behaviour 1: the per-call resolver -----------------------------------
-
-// TestWithFillerAudioFor_ResolvesFromTheStartFrame pins the "For" twin the
-// ticket names beside the value form. It is the only entry that can vary the
-// loop or the delay by caller, and what makes that possible is the start frame
-// it is handed — so the assertion is that the frame arrives, not merely that
-// something played.
-func TestWithFillerAudioFor_ResolvesFromTheStartFrame(t *testing.T) {
-	var mu sync.Mutex
-	var seen []string
-
-	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, func(ctx context.Context, conn *websocket.Conn, start Frame) error {
-		return HandleStreamRealtime(ctx, conn, start, be.url(),
-			WithFillerAudioFor(func(s Frame) FillerConfig {
-				mu.Lock()
-				seen = append(seen, s.StreamSID)
-				mu.Unlock()
-				return FillerConfig{Loop: fillerTestLoop(), Delay: fillerTestDelay}
-			}))
-	})
-	waitBackendReady(t, be, h)
-	wire := h.captureCarrierWire(t)
-
-	armFiller(t, be)
-	waitFillerPlaying(t, wire, 3)
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(seen) != 1 || seen[0] != h.streamSID {
-		t.Fatalf("the resolver must be called once with the call's own start frame, got %q (want [%q])",
-			seen, h.streamSID)
 	}
 }
 

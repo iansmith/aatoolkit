@@ -154,9 +154,9 @@ func TestTwilioCLIRealtimeMarkEchoRoundTrip(t *testing.T) {
 		StreamScheme: "ws",
 		HandleStream: func(ctx context.Context, conn *websocket.Conn, start twilio.Frame) error {
 			return twilio.HandleStreamRealtime(ctx, conn, start, be.url(),
-				twilio.WithMarkRequestChan(marks),
-				twilio.WithMarkEchoChan(echoes),
-				twilio.WithCarrierAudioChan(written),
+				twilio.WithMarkRequestChanFor(func(twilio.Frame) <-chan string { return marks }),
+				twilio.WithMarkEchoChanFor(func(twilio.Frame) chan<- twilio.MarkEcho { return echoes }),
+				twilio.WithCarrierAudioChanFor(func(twilio.Frame) chan<- twilio.CarrierAudio { return written }),
 			)
 		},
 	}

@@ -117,7 +117,7 @@ func TestVoiceUpdateChan_VoiceReachesBackendAndCallContinues(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
 		WithVoiceUpdateChan(voices),
-		WithClientEventChan(events),
+		withClientEventChan(events),
 	))
 	waitBackendReady(t, be, h)
 
@@ -203,7 +203,7 @@ func TestVoiceUpdateChan_NoOptionSendsNoSessionUpdate(t *testing.T) {
 	events := make(chan json.RawMessage, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(events)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(events)))
 	waitBackendReady(t, be, h)
 
 	events <- clientEventRaw(310)
@@ -316,7 +316,7 @@ func TestVoiceUpdateChan_ClosedChannelLeavesCallRunning(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
 		WithVoiceUpdateChan(voices),
-		WithClientEventChan(events),
+		withClientEventChan(events),
 	))
 	waitBackendReady(t, be, h)
 
@@ -334,42 +334,6 @@ func TestVoiceUpdateChan_ClosedChannelLeavesCallRunning(t *testing.T) {
 	if frames := be.voiceUpdateFrames(); len(frames) != 1 {
 		t.Fatalf("backend received %d session.update frame(s) after the channel closed, want exactly 1: %v",
 			len(frames), frames)
-	}
-}
-
-// --- WithVoiceUpdateChanFor varies per call -------------------------------
-
-// TestVoiceUpdateChanFor_VariesPerCallThroughOneHandler mirrors
-// TestClientEventChanFor_VariesPerCallThroughOneHandler: two calls through the
-// SAME handler must route to two different channels, which is the assertion
-// WithVoiceUpdateChan's constant channel cannot satisfy.
-func TestVoiceUpdateChanFor_VariesPerCallThroughOneHandler(t *testing.T) {
-	be := newFakeRealtimeBackend(t)
-
-	calls := 0
-	handler := NewStreamHandler(be.url(), WithVoiceUpdateChanFor(func(start Frame) <-chan string {
-		calls++
-		ch := make(chan string, testChanBuffer)
-		if calls == 1 {
-			ch <- "cedar"
-		} else {
-			ch <- "marin"
-		}
-		return ch
-	}))
-
-	for i, want := range []string{"cedar", "marin"} {
-		h := newRealtimeHarnessWith(t, handler)
-		waitBackendReady(t, be, h)
-		waitForVoiceUpdateCount(t, be, i+1, 5*time.Second)
-
-		frames := be.voiceUpdateFrames()
-		if got := voiceOf(t, frames[i]); got != want {
-			t.Fatalf("call %d: voice = %q, want %q", i+1, got, want)
-		}
-
-		h.sendRaw([]byte(`{"event":"stop","streamSid":"` + h.streamSID + `"}`))
-		_ = h.waitDone(5 * time.Second)
 	}
 }
 
@@ -551,7 +515,7 @@ func TestVoiceUpdateChan_SendThatNeverCompletesEndsCallOnItsBound(t *testing.T) 
 // `voiceUpdateCh := cfg.voiceUpdateChan(start)` — before the idle guard is
 // armed — load-bearing, while nothing measured it.
 //
-// WithVoiceUpdateChanFor's resolver is CONSUMER code running on
+// withVoiceUpdateChanFor's resolver is CONSUMER code running on
 // HandleStreamRealtime's goroutine, and nothing bounds how long it takes (a
 // consumer that picks the voice per caller may well look that up remotely).
 // Armed before it runs, the guard spends its whole first window inside that
@@ -577,7 +541,7 @@ func TestVoiceUpdateChanFor_SlowResolverDoesNotBurnTheIdleWindow(t *testing.T) {
 	start := time.Now()
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
 		WithIdleTimeout(idleTimeout),
-		WithVoiceUpdateChanFor(func(Frame) <-chan string {
+		withVoiceUpdateChanFor(func(Frame) <-chan string {
 			time.Sleep(resolverWork)
 			// Never written to and never closed: this test is about the
 			// resolver's cost, not about anything crossing the channel.

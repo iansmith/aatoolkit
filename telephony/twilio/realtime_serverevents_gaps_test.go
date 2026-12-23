@@ -70,7 +70,7 @@ func TestServerEventChan_ReceivesModelledEventsToo(t *testing.T) {
 
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
-		WithServerEventChan(sech),
+		withServerEventChan(sech),
 		WithTranscriptChan(tch),
 	))
 	waitBackendReady(t, be, h)
@@ -136,7 +136,7 @@ func TestServerEventChan_PreservesArrivalOrder(t *testing.T) {
 	ch := make(chan ServerEvent, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithServerEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withServerEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	want := []string{"first", "second", "third"}
