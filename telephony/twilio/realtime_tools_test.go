@@ -10,7 +10,7 @@ import (
 
 // Tests for AATK-85 ("Declare tools in the realtime handshake and route
 // function calls both directions") at the twilio wiring layer: WithTools
-// (telephony/twilio/realtime.go) and the round trip a declared tool call
+// (telephony/twilio/realtime_options.go) and the round trip a declared tool call
 // takes through the existing WithServerEventChanFor (AATK-81) and
 // WithClientEventChanFor (AATK-82) machinery — both merged before this ticket
 // and reused here unmodified; see bridge.go's publishEvent-before-dispatch

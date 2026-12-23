@@ -13,7 +13,7 @@ import (
 )
 
 // TestCarrierAudioChan_AbsentOptionNeverLogsADrop closes a gap found by the
-// stage-9 mutation check against telephony/twilio/realtime.go (AATK-84):
+// stage-9 mutation check against telephony/twilio/realtime_sink.go (AATK-84):
 // deliverCarrierAudio's nil-channel guard —
 //
 //	if s.carrierAudioCh == nil {
@@ -75,7 +75,7 @@ func (f *failingWSWriter) Write(context.Context, websocket.MessageType, []byte) 
 }
 
 // TestCarrierMediaSink_WriteFailureNeverDeliversCarrierAudio closes the M6
-// gap found by the stage-9 mutation check against telephony/twilio/realtime.go
+// gap found by the stage-9 mutation check against telephony/twilio/realtime_sink.go
 // (AATK-84): carrierMediaSink.Media and .Clear call deliverCarrierAudio only
 // AFTER a successful conn.Write. Mutating them to deliver the record
 // unconditionally — regardless of the write error — left the entire suite

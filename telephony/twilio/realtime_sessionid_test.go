@@ -8,7 +8,7 @@ import (
 
 // Tests for AATK-136 ("let a consumer put its own session identifier in the
 // handshake") at the twilio wiring layer: WithSessionID
-// (telephony/twilio/realtime.go) and the round trip it takes to the client
+// (telephony/twilio/realtime_options.go) and the round trip it takes to the client
 // layer's handshake. The client-layer option and the composition with the
 // tools splice live in telephony/realtime/sessionid_test.go.
 //
