@@ -63,6 +63,7 @@ type RealEngine struct {
 // supervisor that hasn't reconciled anything yet.
 func NewEngine(cfg config.Config, promptIn *bufio.Reader, promptOut io.Writer) *RealEngine {
 	e := &RealEngine{procs: make(map[string]*lifecycle.Process), promptIn: promptIn, promptOut: promptOut}
+	cfg.Supervisor = cfg.Supervisor.WithDefaults()
 	e.cfg.Store(&cfg)
 	return e
 }
@@ -288,7 +289,7 @@ func (e *RealEngine) statusForLocked(s config.Server) ServerStatus {
 	if status.State == StateUp || status.State == StateStray {
 		if s.Health.Declared() {
 			spec := health.ResolveSpec(s.Health, s.Host, s.Port)
-			result := health.Probe(context.Background(), spec, resolveHealthTimeout(e.config().Supervisor))
+			result := health.Probe(context.Background(), spec, e.config().Supervisor.HealthTimeout.Duration)
 			status.Health = result.Rendered
 		}
 	}
@@ -422,28 +423,13 @@ func renderPorts(declared []int, class observe.Result) []PortStatus {
 	return out
 }
 
-func resolveHealthTimeout(sup config.Supervisor) time.Duration {
-	if sup.HealthTimeout.Duration != 0 {
-		return sup.HealthTimeout.Duration
-	}
-	return config.DefaultHealthTimeout
-}
-
+// resolveReadyTimeout is s's own ready timeout when set, else the
+// supervisor's.
 func resolveReadyTimeout(s config.Server, sup config.Supervisor) time.Duration {
 	if s.ReadyTimeout.Duration != 0 {
 		return s.ReadyTimeout.Duration
 	}
-	if sup.ReadyTimeout.Duration != 0 {
-		return sup.ReadyTimeout.Duration
-	}
-	return config.DefaultReadyTimeout
-}
-
-func resolvePollInterval(sup config.Supervisor) time.Duration {
-	if sup.PollInterval.Duration != 0 {
-		return sup.PollInterval.Duration
-	}
-	return config.DefaultPollInterval
+	return sup.ReadyTimeout.Duration
 }
 
 // ============================================================================
@@ -819,8 +805,8 @@ func (e *RealEngine) pollReady(s config.Server, proc *lifecycle.Process) error {
 		spec := health.ResolveSpec(s.Health, s.Host, s.Port)
 		cfg := health.PollConfig{
 			Spec:         spec,
-			ProbeTimeout: resolveHealthTimeout(sup),
-			PollInterval: resolvePollInterval(sup),
+			ProbeTimeout: sup.HealthTimeout.Duration,
+			PollInterval: sup.PollInterval.Duration,
 			ReadyTimeout: time.Until(deadline),
 			ServerName:   s.Name,
 			LogPath:      proc.LogPath,
@@ -899,7 +885,7 @@ func (e *RealEngine) pollPortsReady(s config.Server, pid int32, budget time.Dura
 	}
 
 	deadline := time.Now().Add(budget)
-	interval := resolvePollInterval(e.config().Supervisor)
+	interval := e.config().Supervisor.PollInterval.Duration
 
 	var (
 		class  observe.Result
@@ -935,7 +921,7 @@ func (e *RealEngine) pollPortsReady(s config.Server, pid int32, budget time.Dura
 		}
 		// Never sleep less than the probe itself took, so this loop cannot
 		// exceed a 50% duty cycle however the interval is configured.
-		// resolvePollInterval is tuned for health.PollReady's local HTTP
+		// The configured poll interval is tuned for health.PollReady's local HTTP
 		// round-trip; a TreeListenSet probe is far more expensive — on darwin
 		// gopsutil has no connections-by-pid syscall and shells out to `lsof`
 		// once per process in the tree, measured at ~100ms for a single-process

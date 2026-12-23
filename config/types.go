@@ -34,8 +34,9 @@ const (
 	DefaultHealthTimeout = 2 * time.Second
 )
 
-// applyDefaults fills in zero-valued duration fields with their defaults.
-func (s *Supervisor) applyDefaults() {
+// WithDefaults returns s with its zero-valued duration fields set to their
+// defaults.
+func (s Supervisor) WithDefaults() Supervisor {
 	if s.GracePeriod.Duration == 0 {
 		s.GracePeriod.Duration = DefaultGracePeriod
 	}
@@ -48,6 +49,7 @@ func (s *Supervisor) applyDefaults() {
 	if s.HealthTimeout.Duration == 0 {
 		s.HealthTimeout.Duration = DefaultHealthTimeout
 	}
+	return s
 }
 
 // ServerType is the launch strategy for a [[server]] entry.
