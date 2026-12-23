@@ -84,34 +84,15 @@ const realtimeClientEventSendTimeout = 5 * time.Second
 // inject a transport-level fault). Production code never overrides it.
 var dialRealtime = realtime.Dial
 
-// NewStreamHandler selects the transport for a call.
-//
-// realtimeURL == "" is the default and returns DefaultHandleStream unchanged:
-// the existing VAD/STT/TTS sidecar path, with no realtime client constructed
-// and no dial attempted. Non-empty routes the call to an external realtime
-// voice backend instead.
-//
-// The realtime path changes turn-taking, which is the reason this defaults off:
-// see HandleStreamRealtime for what is bypassed and why the replay corpus does
-// not transfer. Which turn-taking is better is a question for measurement, in
-// its own ticket; this switch exists so both stacks can be run and compared
-// without a redeploy.
-//
-// Options apply to the realtime path only. Supplying one alongside an empty
-// realtimeURL is a no-op, because the default path returns DefaultHandleStream
-// and never reaches the realtime transport at all.
-func NewStreamHandler(realtimeURL string, opts ...RealtimeOption) StreamHandler {
-	if realtimeURL == "" {
-		return DefaultHandleStream
-	}
-	return func(ctx context.Context, conn *websocket.Conn, start Frame) error {
-		return HandleStreamRealtime(ctx, conn, start, realtimeURL, opts...)
-	}
+// defaultFrameBytes is one MuLawFrameMS frame of mu-law audio.
+const defaultFrameBytes = telephony.SampleRateHz * telephony.MuLawFrameMS / 1000
+
+// wsWriter is the part of *websocket.Conn the carrier sink writes through.
+type wsWriter interface {
+	Write(ctx context.Context, typ websocket.MessageType, data []byte) error
 }
 
-// RealtimeOption configures one call on the realtime transport. It mirrors
-// telephony.SessionOption, which configures the default path the same way, so
-// the two transports are extended with one vocabulary rather than two.
+// RealtimeOption configures one call on the realtime transport.
 //
 // The zero set of options is today's behavior exactly. Every option is
 // therefore additive: a caller that supplies none gets what a caller before
@@ -129,11 +110,11 @@ type realtimeConfig struct {
 	callerSilenceTimeout time.Duration
 
 	// instructionsFor is resolved per call rather than stored as a string, and
-	// that is the whole point. NewStreamHandler binds its options once at
-	// construction and reuses them for every call it serves, so a plain string
-	// here would be per-process on that path — a consumer could never vary the
-	// persona by caller, which is the case this exists for. A function of the
-	// call is resolved when the call arrives, on both entry points.
+	// that is the whole point. A handler that builds its options once reuses
+	// them for every call it serves, so a plain string there would be
+	// per-process — a consumer could never vary the persona by caller, which
+	// is the case this exists for. A function of the call is resolved when the
+	// call arrives, however the options were built.
 	instructionsFor func(start Frame) string
 
 	// voice is the constant case, like instructionsFor's non-"For" sibling
@@ -167,9 +148,8 @@ type realtimeConfig struct {
 	serverEventChanFor func(start Frame) chan<- ServerEvent
 
 	// clientEventChanFor mirrors serverEventChanFor, direction reversed: the
-	// consumer writes, the engine reads. Resolved per call for the same
-	// reason as the others — NewStreamHandler binds its options once and
-	// reuses them for every call it serves.
+	// consumer writes, the engine reads. Resolved per call for the same reason
+	// as the others — one option slice may serve every call.
 	clientEventChanFor func(start Frame) <-chan json.RawMessage
 
 	// voiceUpdateChanFor mirrors clientEventChanFor — the consumer writes,
@@ -208,10 +188,9 @@ type realtimeConfig struct {
 
 	// fillerFor mirrors instructionsFor rather than the channel resolvers: it
 	// carries a value, not a seam. Resolved per call for the reason every
-	// other resolver here is — NewStreamHandler binds its options once at
-	// construction and reuses them for every call it serves, so a consumer
-	// that wants a different loop or a different delay per caller has no
-	// other way to say so.
+	// other resolver here is — one option slice may serve every call, so a
+	// consumer that wants a different loop or a different delay per caller has
+	// no other way to say so.
 	fillerFor func(start Frame) FillerConfig
 }
 
@@ -431,9 +410,8 @@ var ErrIdleTimeout = errors.New("twilio: realtime: idle timeout")
 // On expiry the call ends through the same path as the idle guard, so
 // WithFarewellAudio's clip plays first, and HandleStreamRealtime returns an
 // error wrapping ErrCallerSilenceTimeout. That error reaches only a consumer
-// that calls HandleStreamRealtime, or the handler NewStreamHandler returns,
-// itself and reads what it returns: Server.ServeStreams discards a handler's
-// error, and driver.Config.StreamHandler passes no realtime options at all.
+// that calls HandleStreamRealtime and reads what it returns:
+// Server.ServeStreams discards a handler's error.
 //
 // The engine's marks are its own. They are never delivered on
 // WithMarkEchoChan, and an echo of one that arrives after its bound has fired
@@ -545,11 +523,10 @@ func WithTools(tools json.RawMessage) RealtimeOption {
 // shape only where the option slice is built per call — realtime.WithSessionID
 // carries that argument in full and this comment does not repeat it.
 //
-// What is specific to THIS layer: NewStreamHandler binds its options once and
-// replays them for every call it serves, so an identifier supplied here is
-// per-process on that path and every concurrent caller announces the same
-// session — the precise collision the field exists to prevent. Use
-// WithSessionIDFor there.
+// What is specific to THIS layer: a handler may bind its options once and
+// replay them for every call it serves, and then an identifier supplied here
+// is per-process and every concurrent caller announces the same session — the
+// precise collision the field exists to prevent. Use WithSessionIDFor there.
 //
 // This is sugar over WithSessionIDFor, exactly as WithInstructions is over
 // WithInstructionsFor.
@@ -560,12 +537,12 @@ func WithSessionID(id string) RealtimeOption {
 // WithSessionIDFor resolves the consumer's session identifier when the call
 // arrives, rather than binding one for the life of the handler.
 //
-// This is the form NewStreamHandler consumers want, and the reason it exists
-// is the reason WithInstructionsFor exists: a handler serves every call from
-// one bound option slice, so a session identifier fixed at construction
-// would be shared by every concurrent caller. A backend keying per-session
-// state on it would then serve one caller's context to another — which is
-// the failure the identifier was added to make impossible.
+// This is the form for a handler that serves every call from one bound option
+// slice, and the reason it exists is the reason WithInstructionsFor exists:
+// there a session identifier fixed at construction would be shared by every
+// concurrent caller. A backend keying per-session state on it would then serve
+// one caller's context to another — which is the failure the identifier was
+// added to make impossible.
 //
 // fn receives the call's start Frame, whose CallSID, StreamSID and From are
 // the keys a consumer looks its own minted identifier up by. It is a LOOKUP,
@@ -603,12 +580,12 @@ func WithSessionIDFor(fn func(start Frame) string) RealtimeOption {
 // context it cancels, a select with a default — so a consumer that never reads
 // costs nothing once the call ends.
 //
-// ONE ch SERVES ONE CALL AT A TIME. NewStreamHandler binds its options once
-// and reuses them for every call it serves; two calls running concurrently
-// through the same ch interleave their transcripts on it, and Transcript
-// carries no call identity, so the consumer cannot tell which call produced
-// which. For calls that can overlap, use WithTranscriptChanFor and give each
-// call its own channel.
+// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
+// call their handler serves; two calls running concurrently through the same
+// ch interleave their transcripts on it, and Transcript carries no call
+// identity, so the consumer cannot tell which call produced which. For calls
+// that can overlap, use WithTranscriptChanFor and give each call its own
+// channel.
 func WithTranscriptChan(ch chan<- Transcript) RealtimeOption {
 	return WithTranscriptChanFor(func(Frame) chan<- Transcript { return ch })
 }
@@ -616,10 +593,10 @@ func WithTranscriptChan(ch chan<- Transcript) RealtimeOption {
 // WithTranscriptChanFor resolves the destination when the call arrives, from the
 // start frame — so a consumer can route calls to different channels.
 //
-// Prefer this over WithTranscriptChan wherever one channel will not do. Options
-// given to NewStreamHandler are bound once, at construction, and reused for
-// every call that handler serves; passing a function is what makes the choice
-// per-call there rather than per-process. Mirrors WithInstructionsFor.
+// Prefer this over WithTranscriptChan wherever one channel will not do. Where
+// a handler binds its options once and reuses them for every call it serves,
+// passing a function is what makes the choice per-call rather than
+// per-process. Mirrors WithInstructionsFor.
 //
 // A nil function, or one returning nil, means no consumer: the engine drains and
 // discards, exactly as with no option at all.
@@ -647,12 +624,11 @@ func WithTranscriptChanFor(fn func(start Frame) chan<- Transcript) RealtimeOptio
 // Bridge.Events() and leave this engine goroutine parked past the end of the
 // call — a bounded loss turned into a total one, plus a leak.
 //
-// ONE ch SERVES ONE CALL AT A TIME. NewStreamHandler binds its options once
-// and reuses them for every call it serves; two calls running concurrently
-// through the same ch interleave their events on it, and ServerEvent carries
-// no call identity, so the consumer cannot tell which call produced which.
-// For calls that can overlap, use WithServerEventChanFor and give each call
-// its own channel.
+// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
+// call their handler serves; two calls running concurrently through the same
+// ch interleave their events on it, and ServerEvent carries no call identity,
+// so the consumer cannot tell which call produced which. For calls that can
+// overlap, use WithServerEventChanFor and give each call its own channel.
 func WithServerEventChan(ch chan<- ServerEvent) RealtimeOption {
 	return WithServerEventChanFor(func(Frame) chan<- ServerEvent { return ch })
 }
@@ -676,12 +652,12 @@ func WithServerEventChanFor(fn func(start Frame) chan<- ServerEvent) RealtimeOpt
 // Without this option the engine sends carrier audio exactly as it does
 // today, with no observer.
 //
-// ONE ch SERVES ONE CALL AT A TIME. NewStreamHandler binds its options once
-// and reuses them for every call it serves; two calls running concurrently
-// through the same ch interleave their carrier audio on it, and CarrierAudio
-// carries no call identity, so the consumer cannot tell which call produced
-// which. For calls that can overlap, use WithCarrierAudioChanFor and give
-// each call its own channel.
+// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
+// call their handler serves; two calls running concurrently through the same
+// ch interleave their carrier audio on it, and CarrierAudio carries no call
+// identity, so the consumer cannot tell which call produced which. For calls
+// that can overlap, use WithCarrierAudioChanFor and give each call its own
+// channel.
 func WithCarrierAudioChan(ch chan<- CarrierAudio) RealtimeOption {
 	return WithCarrierAudioChanFor(func(Frame) chan<- CarrierAudio { return ch })
 }
@@ -704,12 +680,12 @@ func WithCarrierAudioChanFor(fn func(start Frame) chan<- CarrierAudio) RealtimeO
 // reaches the backend. Without this option, inbound is forwarded exactly as
 // today, with no observer.
 //
-// ONE ch SERVES ONE CALL AT A TIME. NewStreamHandler binds its options once
-// and reuses them for every call it serves; two calls running concurrently
-// through the same ch splice their μ-law frames into one stream with no
-// boundary and no call identity, so anything decoding or transcribing it gets
-// two callers' voices merged. For calls that can overlap, use
-// WithInboundAudioChanFor and give each call its own channel.
+// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
+// call their handler serves; two calls running concurrently through the same
+// ch splice their μ-law frames into one stream with no boundary and no call
+// identity, so anything decoding or transcribing it gets two callers' voices
+// merged. For calls that can overlap, use WithInboundAudioChanFor and give
+// each call its own channel.
 func WithInboundAudioChan(ch chan<- string) RealtimeOption {
 	return WithInboundAudioChanFor(func(Frame) chan<- string { return ch })
 }
@@ -770,16 +746,15 @@ func WithInboundAudioChanFor(fn func(start Frame) chan<- string) RealtimeOption 
 // ONE ch SERVES ONE CALL AT A TIME, and that is the consequence of the
 // reversal that bites. On the engine-writes options a single ch shared by
 // concurrent calls fans IN — safe from data races and misdelivery, but the
-// interleaved stream carries no call identity, so a consumer cannot tell
-// which call produced which record; those options document the hazard
-// individually. Here it fans OUT, and a channel value goes to exactly ONE
-// receiver. Two calls running concurrently off the
-// same ch therefore SPLIT the stream between them at random: an event the
-// consumer meant for one call is forwarded to the other call's backend, and
-// nothing reports it. Reuse across SEQUENTIAL calls is fine — the engine
-// never closes ch. For calls that can overlap, which is precisely what
-// NewStreamHandler serves (it binds this option once and reuses it for every
-// call), use WithClientEventChanFor and give each call its own channel.
+// interleaved stream carries no call identity, so a consumer cannot tell which
+// call produced which record; those options document the hazard individually.
+// Here it fans OUT, and a channel value goes to exactly ONE receiver. Two
+// calls running concurrently off the same ch therefore SPLIT the stream
+// between them at random: an event the consumer meant for one call is
+// forwarded to the other call's backend, and nothing reports it. Reuse across
+// SEQUENTIAL calls is fine — the engine never closes ch. For calls that can
+// overlap, which is what a handler reusing one option slice serves, use
+// WithClientEventChanFor and give each call its own channel.
 //
 // A value read from ch does NOT reset the idle timer armed by
 // WithIdleTimeout: only backend activity does. A consumer that sends steadily
@@ -854,12 +829,12 @@ func WithClientEventChanFor(fn func(start Frame) <-chan json.RawMessage) Realtim
 // same reversal, and the two consequences that bite are stated there in full
 // rather than restated here. In short: the engine's leak-freedom is not the
 // CONSUMER's, so a consumer parked in a send on an unbuffered or full ch when
-// the call ends stays parked forever; and ONE ch SERVES ONE CALL AT A TIME,
-// so two calls running concurrently off the same ch split the stream between
-// them at random — a voice meant for one caller silently changes the other
-// caller's instead. NewStreamHandler binds this option once and reuses it for
-// every call it serves, so for calls that can overlap use
-// WithVoiceUpdateChanFor and give each call its own channel.
+// the call ends stays parked forever; and ONE ch SERVES ONE CALL AT A TIME, so
+// two calls running concurrently off the same ch split the stream between them
+// at random — a voice meant for one caller silently changes the other caller's
+// instead. A handler that binds its options once reuses this one for every
+// call, so for calls that can overlap use WithVoiceUpdateChanFor and give each
+// call its own channel.
 func WithVoiceUpdateChan(ch <-chan string) RealtimeOption {
 	return WithVoiceUpdateChanFor(func(Frame) <-chan string { return ch })
 }
@@ -881,14 +856,13 @@ func WithVoiceUpdateChanFor(fn func(start Frame) <-chan string) RealtimeOption {
 // the engine had already written, and the carrier echoes it back once that
 // audio has finished playing. WithMarkEchoChan is where the echo arrives.
 //
-// The classic path has answered that question since its mark-echo flow landed, and this path
-// could not: the backend owns playback here, so nothing local consumed marks
-// and an inbound one was dropped. A consumer can still have a reason to care
-// about the carrier's playout position — ending a call after a spoken line,
-// without cutting the line mid-word — and the alternative was for it to model
-// the carrier as a real-time player and add up the audio deltas it observed.
-// That estimate is short by however many deltas it missed, because they reach
-// a consumer through a seam that drops when the consumer is behind.
+// The backend owns playback here, so without this option nothing local
+// consumes marks and an inbound one is dropped. A consumer can still have a
+// reason to care about the carrier's playout position — ending a call after a
+// spoken line, without cutting the line mid-word — and the alternative is for
+// it to model the carrier as a real-time player and add up the audio deltas it
+// observed. That estimate is short by however many deltas it missed, because
+// they reach a consumer through a seam that drops when the consumer is behind.
 //
 // Ordering is the property being bought, and it comes from WHERE the write
 // happens: through carrierMediaSink's own write slot, never from this
@@ -917,9 +891,9 @@ func WithVoiceUpdateChanFor(fn func(start Frame) <-chan string) RealtimeOption {
 // on an unbuffered or full ch when the call ends stays parked forever; and ONE
 // ch SERVES ONE CALL AT A TIME, so two concurrent calls off the same ch split
 // the stream between them at random — a mark meant for one caller is written
-// to the other caller's carrier instead. NewStreamHandler binds this option
-// once and reuses it for every call it serves, so for calls that can overlap
-// use WithMarkRequestChanFor and give each call its own channel.
+// to the other caller's carrier instead. A handler that binds its options once
+// reuses this one for every call, so for calls that can overlap use
+// WithMarkRequestChanFor and give each call its own channel.
 //
 // Supplying neither this nor WithMarkEchoChan is byte-for-byte today's
 // behavior: no mark of the consumer's is written, and an inbound mark frame
@@ -951,10 +925,9 @@ func WithMarkRequestChanFor(fn func(start Frame) <-chan string) RealtimeOption {
 // MarkEcho.TimedOut: the carrier echoed it, or it did not and the engine's own
 // bound elapsed. THE BOUND LIVES HERE, not in the consumer — see
 // carrierMediaSink.markEchoBound, which derives it from the playout still
-// queued ahead of the mark plus telephony.MarkEchoGraceMS, the same grace the
-// classic path's MarkEchoTimeout adds atop a clip. So a carrier that never
-// honors the mark protocol cannot leave a consumer waiting, and a carrier that
-// is honoring it perfectly is not cut short for still playing.
+// queued ahead of the mark plus telephony.MarkEchoGraceMS. So a carrier that
+// never honors the mark protocol cannot leave a consumer waiting, and a
+// carrier that is honoring it perfectly is not cut short for still playing.
 //
 // An echo whose name matches nothing outstanding is logged and NOT delivered:
 // it is not the mark anything is waiting on, and delivering it as one is the
@@ -966,14 +939,13 @@ func WithMarkRequestChanFor(fn func(start Frame) <-chan string) RealtimeOption {
 // channel as the only way its wait can finish — the call ending is the other,
 // and it is the consumer's own context that ends it.
 //
-// ONE ch SERVES ONE CALL AT A TIME. NewStreamHandler binds its options once
-// and reuses them for every call it serves; two calls running concurrently
-// through the same ch receive each other's echoes, and MarkEcho carries only
-// a name, not a call identity. If both calls request a mark with the same
-// name, the consumer's waiter for one call reads the other's echo — hanging
-// up a caller mid-word, which is the failure the mark seam was built to
-// prevent. For calls that can overlap, use WithMarkEchoChanFor and give each
-// call its own channel.
+// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
+// call their handler serves; two calls running concurrently through the same
+// ch receive each other's echoes, and MarkEcho carries only a name, not a call
+// identity. If both calls request a mark with the same name, the consumer's
+// waiter for one call reads the other's echo — hanging up a caller mid-word,
+// which is the failure the mark seam was built to prevent. For calls that can
+// overlap, use WithMarkEchoChanFor and give each call its own channel.
 func WithMarkEchoChan(ch chan<- MarkEcho) RealtimeOption {
 	return WithMarkEchoChanFor(func(Frame) chan<- MarkEcho { return ch })
 }
@@ -1021,8 +993,8 @@ func WithFillerAudio(cfg FillerConfig) RealtimeOption {
 
 // WithFillerAudioFor resolves the filler config when the call arrives, from
 // the start frame. Mirrors WithMarkEchoChanFor and every other per-call
-// resolver on this path: NewStreamHandler binds its options once and reuses
-// them for every call, so this is the only way to vary them per caller.
+// resolver on this path: one option slice may serve every call, so this is the
+// only way to vary them per caller.
 //
 // fn is called once per call, on the goroutine that sets the call up, before
 // any audio flows. A resolver returning the zero FillerConfig is the same as
@@ -1035,12 +1007,10 @@ func WithFillerAudioFor(fn func(start Frame) FillerConfig) RealtimeOption {
 // the start frame — which carries the caller identity, so a consumer can vary
 // the persona per caller.
 //
-// Prefer this over WithInstructions wherever the text is not a constant.
-// Options given to NewStreamHandler are bound once, at construction, and reused
-// for every call that handler serves; passing a function is what makes the text
-// per-call there rather than per-process. On a direct HandleStreamRealtime call
-// the distinction does not arise, because the options are supplied per call
-// already.
+// Prefer this over WithInstructions wherever the text is not a constant. Where
+// a handler binds its options once and reuses them for every call it serves,
+// passing a function is what makes the text per-call rather than per-process.
+// Where the options are built for each call the distinction does not arise.
 //
 // A nil function, or one returning empty, sends no instructions field.
 func WithInstructionsFor(fn func(start Frame) string) RealtimeOption {
@@ -1065,25 +1035,17 @@ func (c realtimeConfig) sessionID(start Frame) string {
 	return c.sessionIDFor(start)
 }
 
-// HandleStreamRealtime drives one call over the realtime voice backend. It is
-// the realtime peer of HandleStreamWithOpts: same entry shape, called with the
-// (ctx, conn, start) a StreamHandler receives, so a consumer that owns its own
-// handler body — because its per-call setup and teardown are bound to that
-// scope — can select this transport by branching on its own configuration
-// rather than going through NewStreamHandler.
+// HandleStreamRealtime drives one call over the realtime voice backend. It
+// takes the (ctx, conn, start) a StreamHandler receives, plus the backend URL
+// and options, and is called from the consumer's own handler body, where
+// per-call setup and teardown live.
 //
 // Carrier audio crosses to the backend as the base64 string it arrived as, and
 // the backend's audio comes back the same way — no transcoding in either
 // direction.
 //
-// TURN-TAKING CONSEQUENCE, stated here rather than at NewStreamHandler because
-// a consumer calling this directly never reads that doc: on this path the
-// *backend's* VAD and turn logic govern the conversation, so
-// telephony/decision.go — this engine's own turn-taking decision function — is
-// bypassed entirely for those turns, along with the VAD tuning that feeds it.
-// That is a real behavioral change, not a transport swap, and the replay corpus
-// was captured against the current decision function, so its labels do NOT
-// transfer to calls run this way and cannot be used to judge them.
+// TURN-TAKING: the *backend's* VAD and turn logic govern the conversation;
+// this engine has none of its own.
 //
 // The call ends when either side does: the carrier hangs up (a stop frame or a
 // read error) or the backend goes away. A backend that fails to dial, or drops
@@ -1344,26 +1306,13 @@ func endWithFarewell(ctx context.Context, sink *carrierMediaSink, clip []byte, s
 // a consumer too, and its echo would then resolve this wait early. The stream
 // SID is the one string on this call the engine knows a consumer's mark name
 // cannot accidentally be.
-//
-// Named realtimeFarewellMark… rather than farewellMarkName because package
-// telephony already defines that symbol, unexported and with a different
-// value, for the classic path's farewell.
 const realtimeFarewellMarkPrefix = "aatoolkit-farewell-"
 
 // playFarewell writes clip to the carrier and waits for the carrier to report
 // it played, so HandleStreamRealtime's CloseNow defer runs AFTER the caller has
 // actually heard it. A farewell cut off mid-word is worse than none.
 //
-// This is the realtime path's answer to the same question telephony's
-// Session.terminateWithClip answers for the classic one — chunk the clip, mark,
-// await the echo, then close. A deliberate second implementation rather than an
-// unnoticed one, and the reason is that there is almost nothing to fold. The
-// classic one is an ASYNCHRONOUS state-machine transition whose wait lives in
-// the FSM, over dataOut.Send of raw μ-law; this is a SYNCHRONOUS write-and-wait
-// over a websocket with base64 JSON framing and a per-write deadline. The only
-// genuinely common code is the four-line chunk loop below.
-//
-// Nothing else here is new machinery: the frames go through the sink's own
+// Nothing here is new machinery: the frames go through the sink's own
 // write slot, and the wait is the mark protocol AATK-105 built. The loop is
 // stopped and the carrier cleared ONCE, ahead of the clip rather than per
 // frame, since after the first frame there is nothing left to stop.
@@ -2138,10 +2087,7 @@ func (s *carrierMediaSink) clear(ctx context.Context) error {
 		// markTracker.echo stops the timer, and the stale bound never fires —
 		// shortening it here would buy nothing and would add a second path
 		// into the tracker from this goroutine. Recorded because three review
-		// rounds re-opened the question from this file alone; the classic path
-		// cannot answer it either, since handleResponseReady always sends its
-		// clear immediately BEFORE the next clip and mark and so never holds
-		// one across a clear.
+		// rounds re-opened the question from this file alone.
 		s.playout.flush(time.Now())
 		s.deliverCarrierAudio(CarrierAudio{Clear: true})
 	})
@@ -2206,12 +2152,10 @@ func (s *carrierMediaSink) writeMark(ctx context.Context, name string, build fun
 // markEchoBound is how long the carrier is given to echo a mark written now:
 // the playout still queued ahead of it, plus telephony.MarkEchoGraceMS.
 //
-// Derived, not a constant, for the reason telephony.MarkEchoTimeout is derived
-// from its clip — a mark written behind two seconds of audio cannot be judged
-// late until that audio has had two seconds to play, or a carrier honoring the
-// protocol perfectly is reported as having timed out simply for still playing.
-// The grace is the classic path's own, reused rather than restated: same
-// protocol, same peer, same purpose (CLAUDE.md #5).
+// Derived, not a constant: a mark written behind two seconds of audio cannot
+// be judged late until that audio has had two seconds to play, or a carrier
+// honoring the protocol perfectly is reported as having timed out simply for
+// still playing.
 //
 // The playout term comes from telephony.MuLawDuration, the module's one
 // definition of the μ-law byte-to-duration conversion. Its result is exact,

@@ -220,7 +220,7 @@ func TestTwilioCLIRelativeAudioPathFromOtherCwd(t *testing.T) {
 	bin, repoRoot := buildTwilioCLI(t, "twilio-cli-aatk56")
 
 	// Stage the fixture in a directory that is NOT the repo root.
-	fixture := filepath.Join(repoRoot, "telephony", "testdata", "how_are_you.ulaw")
+	fixture := filepath.Join(repoRoot, "cmd", "twilio-cli", "testdata", "how_are_you.ulaw")
 	data, err := os.ReadFile(fixture)
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
@@ -1110,7 +1110,7 @@ func TestTwilioCLIRecordSentMustNotClobberTheAudioItReplays(t *testing.T) {
 
 	bin, repoRoot := buildTwilioCLI(t, "twilio-cli-aatk99")
 
-	fixture := filepath.Join(repoRoot, "telephony", "testdata", "how_are_you.ulaw")
+	fixture := filepath.Join(repoRoot, "cmd", "twilio-cli", "testdata", "how_are_you.ulaw")
 	data, err := os.ReadFile(fixture)
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)

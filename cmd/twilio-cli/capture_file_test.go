@@ -576,7 +576,7 @@ func TestStreamFileFramesFrom_SmallChunkReader_AssemblesCompleteFrames(t *testin
 // It would catch an assumed header or a wrong frame size that synthetic
 // all-zero buffers cannot.
 func TestStreamFileFramesFrom_RealFixturePrefix(t *testing.T) {
-	fixture := filepath.Join("..", "..", "telephony", "testdata", "how_are_you.ulaw")
+	fixture := filepath.Join("testdata", "how_are_you.ulaw")
 
 	resolved, err := resolveAudioPath(fixture)
 	if err != nil {

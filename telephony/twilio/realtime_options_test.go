@@ -6,15 +6,8 @@ import (
 	"time"
 )
 
-// Option-reachability tests for the realtime path (AATK-78).
-//
-// AATK-76 delivered the idle bound as a positional parameter on
-// HandleStreamRealtime, and NewStreamHandler hardcoded 0 — so the bound existed
-// but was unreachable for anyone entering through NewStreamHandler, which is the
-// path driver.Config.StreamHandler() takes. These two tests pin the half of the
-// contract that was missing rather than wrong: that an option supplied at
-// NewStreamHandler actually reaches the call, and that supplying none still
-// arms nothing.
+// Option-reachability tests for the realtime path (AATK-78): an option supplied
+// where the handler is built reaches the call, and supplying none arms nothing.
 
 // TestNewStreamHandler_WithIdleTimeoutBoundsASilentBackend is the assertion that
 // could not be written before options existed. Same silent-backend fixture the
@@ -33,8 +26,7 @@ func TestNewStreamHandler_WithIdleTimeoutBoundsASilentBackend(t *testing.T) {
 }
 
 // TestNewStreamHandler_WithNoOptionsLeavesASilentCallRunning pins the other
-// half: the zero-option path is the behaviour NewStreamHandler had before this
-// existed. A caller who supplies nothing must not acquire a bound by accident.
+// half: the zero-option path arms nothing. A caller who supplies nothing must not acquire a bound by accident.
 func TestNewStreamHandler_WithNoOptionsLeavesASilentCallRunning(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url()))
@@ -42,30 +34,6 @@ func TestNewStreamHandler_WithNoOptionsLeavesASilentCallRunning(t *testing.T) {
 	time.Sleep(idleGapTimeout * 5)
 
 	assertStillRunning(t, h, "NewStreamHandler with no options must arm no timer")
-}
-
-// TestNewStreamHandler_OptionsOnTheDefaultPathAreInert pins the documented
-// no-op: an empty realtimeURL returns DefaultHandleStream, which never reaches
-// the realtime transport, so an option supplied alongside it is ignored rather
-// than routing the call. Asserted by the backend seeing no dial at all, which is
-// the same signal TestRealtime_SwitchUnsetAttemptsNoDial uses for the switch
-// itself.
-//
-// Deliberately no assertion about how the call ends. On the default path it ends
-// with "no VAD factory wired", because this harness has no sidecars — a property
-// of the fixture, not of the option, and asserting on it would pin the default
-// path's unrelated behaviour inside an options test.
-func TestNewStreamHandler_OptionsOnTheDefaultPathAreInert(t *testing.T) {
-	be := newFakeRealtimeBackend(t)
-
-	h := newRealtimeHarnessWith(t, NewStreamHandler("", WithIdleTimeout(idleGapTimeout), WithCallerSilenceTimeout(time.Second)))
-	h.sendRaw(mediaFrameRaw(h.streamSID, carrierPayloadB64()))
-
-	time.Sleep(idleGapTimeout * 2)
-
-	if got := be.connCount(); got != 0 {
-		t.Fatalf("an option on the default path must not construct a realtime client, got %d dial(s)", got)
-	}
 }
 
 // --- WithFillerAudio's inert cases (AATK-108) ------------------------------

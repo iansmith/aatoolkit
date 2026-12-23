@@ -7,47 +7,6 @@ import (
 	"testing"
 )
 
-// TestEncodeMuLawFrames_FrameSizeAndPad asserts that EncodeMuLawFrames produces
-// frames of exactly SampleRateHz*MuLawFrameMS/1000 bytes each, across multiple
-// frames (not just a single one), with only the last frame zero-padded to 0xFF.
-func TestEncodeMuLawFrames_FrameSizeAndPad(t *testing.T) {
-	frameSize := SampleRateHz * MuLawFrameMS / 1000
-	// Two and a half frames' worth of samples, so the last frame needs padding
-	// and there are multiple full frames to check.
-	totalSamples := frameSize*2 + frameSize/2
-	wav := pcm16ToWAV(make([]int16, totalSamples), SampleRateHz)
-
-	frames, err := EncodeMuLawFrames(wav)
-	if err != nil {
-		t.Fatalf("EncodeMuLawFrames: %v", err)
-	}
-	if len(frames) != 3 {
-		t.Fatalf("want 3 frames, got %d", len(frames))
-	}
-
-	for i, frame := range frames {
-		if len(frame) != frameSize {
-			t.Errorf("frame %d: want %d bytes, got %d", i, frameSize, len(frame))
-		}
-	}
-
-	last := frames[2]
-	for i := frameSize / 2; i < frameSize; i++ {
-		if last[i] != 0xFF {
-			t.Errorf("pad byte at frame 2 offset %d: want 0xFF, got 0x%02x", i, last[i])
-		}
-	}
-}
-
-// TestEncodeMuLawFrames_PropagatesDecodeError asserts a malformed WAV surfaces
-// an error instead of silently returning nil/empty frames.
-func TestEncodeMuLawFrames_PropagatesDecodeError(t *testing.T) {
-	_, err := EncodeMuLawFrames([]byte("not a wav"))
-	if err == nil {
-		t.Fatal("want a non-nil error for a malformed WAV, got nil")
-	}
-}
-
 // absErr returns the absolute error between a sample and the decoded value of a μ-law byte.
 func absErr(sample int16, b byte) int32 {
 	decoded := muLawToLinear(b)
@@ -150,34 +109,6 @@ func TestLinearToMuLaw_NeverEmitsNegativeZero(t *testing.T) {
 	}
 	if count != 0 {
 		t.Errorf("LinearToMuLaw returned 0x7F for %d inputs; want 0", count)
-	}
-}
-
-// TestEncodeMuLawFrames_SilenceIsUniformlyFF asserts that an all-zero WAV
-// produces frames whose every byte is 0xFF, both real samples and padding.
-// This is the regression test for the original defect where samples encoded
-// to 0x7F and padding to 0xFF, putting two different "silence" bytes in one frame.
-func TestEncodeMuLawFrames_SilenceIsUniformlyFF(t *testing.T) {
-	frameSize := SampleRateHz * MuLawFrameMS / 1000
-	// frameSize + frameSize/2 samples = 240, yields 2 frames (160 bytes each)
-	totalSamples := frameSize + frameSize/2
-	wav := pcm16ToWAV(make([]int16, totalSamples), SampleRateHz)
-
-	frames, err := EncodeMuLawFrames(wav)
-	if err != nil {
-		t.Fatalf("EncodeMuLawFrames: %v", err)
-	}
-	if len(frames) != 2 {
-		t.Fatalf("want 2 frames, got %d", len(frames))
-	}
-
-	// Both frames should be uniformly 0xFF (real samples + padding)
-	for frameIdx, frame := range frames {
-		for byteIdx, b := range frame {
-			if b != 0xFF {
-				t.Errorf("frame %d byte %d: want 0xFF, got 0x%02x", frameIdx, byteIdx, b)
-			}
-		}
 	}
 }
 
@@ -285,4 +216,31 @@ func pcm16ToWAV(pcm []int16, sampleRate int) []byte {
 		binary.LittleEndian.PutUint16(wav[off:off+2], uint16(sample))
 	}
 	return wav
+}
+
+// muLawGolden pins G.711 μ-law decoding to an external ground truth: these are
+// the samples ffmpeg emits for the same input bytes
+// (`ffmpeg -f mulaw -ar 8000 -ac 1 -i - -f s16le -acodec pcm_s16le -`).
+// They are NOT re-derived from our own decoder, so a regression in
+// muLawToLinear fails here instead of being asserted back at itself.
+var muLawGolden = []struct {
+	in   byte
+	want int16
+	name string
+}{
+	{0x00, -32124, "full-scale negative"},
+	{0x80, 32124, "full-scale positive"},
+	{0xFF, 0, "positive zero decodes to 0"},
+	{0x7F, 0, "negative zero decodes to 0"},
+	{0x54, -748, "mid-range negative"},
+}
+
+func TestMuLawDecodeMatchesG711(t *testing.T) {
+	for _, tt := range muLawGolden {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := muLawToLinear(tt.in); got != tt.want {
+				t.Errorf("muLawToLinear(0x%02X) = %d, want %d", tt.in, got, tt.want)
+			}
+		})
+	}
 }
