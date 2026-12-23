@@ -22,8 +22,3 @@ export TWILIO_AUTH_TOKEN=primary_auth_token
 # The engine's tunable knobs are read from AATOOLKIT_* environment variables.
 # Uncomment and set only the ones you need to override, for example:
 #   export AATOOLKIT_CAPTURE_MESSAGE_CONTENT=true
-
-# --- extraction sidecar (facts_server.py) ---
-#   export AATOOLKIT_FACTS_HOST=127.0.0.1
-#   export AATOOLKIT_FACTS_PORT=7791
-#   export AATOOLKIT_FACTS_MODEL=urchade/gliner_small-v2.1

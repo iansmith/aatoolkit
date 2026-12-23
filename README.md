@@ -3,8 +3,9 @@
 An open Go engine for building voice and telephony AI agents.
 
 `aatoolkit` is the **mechanism** of a phone agent: it answers the call, relays the audio to
-a speech-to-speech backend, drives the LLM, and keeps track of what it learns. A specific agent supplies the **meaning** — prompts, persona, policy, tools,
-ontology — from its own repository. Any number of agents can run on the same engine.
+a speech-to-speech backend and drives the LLM. A specific agent supplies the **meaning** —
+prompts, persona, policy, tools, ontology — from its own repository. Any number of agents can
+run on the same engine.
 
 ```
 go get github.com/iansmith/aatoolkit
@@ -17,7 +18,6 @@ go get github.com/iansmith/aatoolkit
 | **Telephony** | `telephony/twilio` | Twilio voice webhooks, signature validation, Media Streams over WebSocket, inbound SMS and outbound SMS via the REST API. |
 | **Speech-to-speech relay** | `telephony/realtime`, `telephony/twilio` | Bridges a phone call to any OpenAI-Realtime-compatible voice backend, with no transcoding. See [below](#speech-to-speech). |
 | **LLM driver** | `driver`, `host` | OpenAI-compatible LLM client with tiered models and streaming, an OpenTelemetry span per model request (see [Tracing](#tracing)), TTS synthesis and a serial speech queue, health and Twilio HTTP servers. |
-| **Fact extraction** | `extract` | Wire contract for an entity-extraction sidecar (e.g. GLiNER), for turning conversation into stored facts. |
 | **Process supervisor** | `cmd/aa-server-status` | Launches, health-checks, and tears down the engine and its model sidecars from one TOML config; interactive REPL or `--auto up\|down` for systemd. |
 | **Test tooling** | `cmd/twilio-cli` | Drive a local server as if it were Twilio — voice or SMS, no account or phone needed. |
 
