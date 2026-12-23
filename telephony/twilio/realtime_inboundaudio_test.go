@@ -1,6 +1,7 @@
 package twilio
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,6 +78,25 @@ func TestInboundAudioChan_FullChannelDropsAndStillForwards(t *testing.T) {
 
 	waitForAppends(t, be, 1+extra, 5*time.Second)
 	assertStillRunning(t, h, "a full inbound observer must not stall the carrier pump")
+}
+
+// TestInboundAudioChan_DropIsLogged: a recording that loses frames must not
+// lose them silently. Mirrors TestServerEventChan_DropIsLogged.
+func TestInboundAudioChan_DropIsLogged(t *testing.T) {
+	logs := captureLog(t)
+	ch := make(chan string, 1) // tiny, never drained
+
+	be := newFakeRealtimeBackend(t)
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withInboundAudioChan(ch)))
+	waitBackendReady(t, be, h)
+
+	for range 20 {
+		h.sendRaw(mediaFrameRaw(h.streamSID, carrierPayloadB64()))
+	}
+
+	waitFor(t, 5*time.Second, func() bool {
+		return strings.Contains(logs.String(), "inbound audio dropped")
+	})
 }
 
 func TestInboundAudioChan_AbsentOptionIsTodaysBehaviour(t *testing.T) {

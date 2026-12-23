@@ -1305,7 +1305,7 @@ func (g *idleGuard) stop() {
 // once (CLAUDE.md #4/#5 — dedupe, one definition per value).
 //
 // The what parameter names the payload in the drop log ("server event",
-// "carrier audio").
+// "carrier audio", "inbound audio").
 func sendOrDrop[T any](out chan<- T, v T, dropped *int, what string) {
 	select {
 	case out <- v:
@@ -1365,6 +1365,7 @@ func deliver[T any](src <-chan T, out chan<- T, what string, observe func(T)) {
 // re-encoding Frame.Payload, which would spend a decode and an encode per 20 ms
 // frame reproducing bytes the carrier already sent.
 func pumpCarrierToBridge(ctx context.Context, conn *websocket.Conn, bridge *realtime.Bridge, marks *markTracker, inbound chan<- string) error {
+	var inboundDropped int
 	for {
 		_, raw, err := conn.Read(ctx)
 		if err != nil {
@@ -1381,10 +1382,7 @@ func pumpCarrierToBridge(ctx context.Context, conn *websocket.Conn, bridge *real
 		switch f.Event {
 		case EventMedia:
 			if inbound != nil && f.EncodedPayload != "" {
-				select {
-				case inbound <- f.EncodedPayload:
-				default:
-				}
+				sendOrDrop(inbound, f.EncodedPayload, &inboundDropped, "inbound audio")
 			}
 			if err := bridge.Forward(ctx, f.EncodedPayload); err != nil {
 				log.Printf("twilio: realtime: forward to backend: %v", err)
