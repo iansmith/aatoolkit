@@ -219,25 +219,25 @@ func TestTranscriptsSurfaceInArrivalOrder(t *testing.T) {
 	b := NewBridge(c, &recordingSink{})
 	go func() { _ = b.Run(ctx) }()
 
-	var got []Transcript
+	var got []ServerEvent
 	timeout := time.After(2 * time.Second)
 	for len(got) < 2 {
 		select {
-		case tr, ok := <-b.Transcripts():
+		case ev, ok := <-b.Events():
 			if !ok {
-				t.Fatalf("transcript channel closed after %d of 2", len(got))
+				t.Fatalf("Events() closed after %d of 2 transcripts", len(got))
 			}
-			got = append(got, tr)
+			got = append(got, ev)
 		case <-timeout:
 			t.Fatalf("timed out with %d of 2 transcripts", len(got))
 		}
 	}
 
-	if got[0].Text != "hello" || got[0].Final {
-		t.Errorf("first transcript = %+v, want {hello false}", got[0])
+	if got[0].Type != EventTranscriptDelta || got[0].Transcript != "hello" {
+		t.Errorf("first event = %+v, want the partial transcript hello", got[0])
 	}
-	if got[1].Text != "hello there" || !got[1].Final {
-		t.Errorf("second transcript = %+v, want {hello there true}", got[1])
+	if got[1].Type != EventTranscriptDone || got[1].Transcript != "hello there" {
+		t.Errorf("second event = %+v, want the final transcript hello there", got[1])
 	}
 }
 

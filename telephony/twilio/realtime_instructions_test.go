@@ -62,7 +62,7 @@ func TestSessionUpdate_CarriesSuppliedInstructions(t *testing.T) {
 
 	be := newFakeRealtimeBackend(t)
 	newRealtimeHarnessWith(t, func(ctx context.Context, conn *websocket.Conn, start Frame) error {
-		return HandleStreamRealtime(ctx, conn, start, be.url(), WithInstructions(want))
+		return HandleStreamRealtime(ctx, conn, start, be.url(), withInstructions(want))
 	})
 
 	waitHandshakes(t, be, 1, 5*time.Second)
@@ -79,7 +79,7 @@ func TestSessionUpdate_CarriesInstructionsThroughNewStreamHandler(t *testing.T) 
 	const want = "You are a terse receptionist."
 
 	be := newFakeRealtimeBackend(t)
-	newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithInstructions(want)))
+	newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withInstructions(want)))
 
 	waitHandshakes(t, be, 1, 5*time.Second)
 

@@ -20,13 +20,13 @@ import (
 // send client events to the realtime backend mid-call").
 //
 // Before this ticket the only thing a consumer could ever put on the wire to
-// the backend was carrier audio. WithClientEventChan / WithClientEventChanFor
+// the backend was carrier audio. WithClientEventChanFor / WithClientEventChanFor
 // open a second path — response.create, conversation.item.create,
 // function-call output, and anything else the backend's protocol accepts —
 // without this package modelling any of it, EXCEPT session.update, which
 // AATK-93 refuses outright (see the AATK-93 section below).
 //
-// The arrows reverse relative to WithTranscriptChan and WithServerEventChan:
+// The arrows reverse relative to WithServerEventChanFor:
 // there the engine writes and the consumer reads; here the consumer writes
 // and the engine reads. AATK-79's rule still applies in mirror image: the
 // engine must never run consumer code on a goroutine it owns, and a new
@@ -134,7 +134,7 @@ func TestClientEventChan_ConsumerEventReachesBackendByteForByte(t *testing.T) {
 	ch := make(chan json.RawMessage, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	ch <- clientEventRaw(0)
@@ -146,7 +146,7 @@ func TestClientEventChan_ConsumerEventReachesBackendByteForByte(t *testing.T) {
 // TestClientEventChanFor_VariesPerCallThroughOneHandler mirrors
 // TestServerEventChanFor_VariesPerCallThroughOneHandler: two calls through
 // the SAME handler must route to two different channels, which is the
-// assertion WithClientEventChan's constant channel cannot satisfy.
+// assertion WithClientEventChanFor's constant channel cannot satisfy.
 func TestClientEventChanFor_VariesPerCallThroughOneHandler(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 
@@ -179,8 +179,7 @@ func TestClientEventChanFor_VariesPerCallThroughOneHandler(t *testing.T) {
 // --- the engine never closes the consumer's channel ----------------------
 
 // TestClientEventChan_EngineNeverClosesTheConsumersChannel mirrors
-// TestServerEventChan_EngineNeverClosesTheConsumersChannel and
-// TestTranscriptChan_EngineNeverClosesTheConsumersChannel: a channel reused
+// TestServerEventChan_EngineNeverClosesTheConsumersChannel: a channel reused
 // across two calls must still be open, and receiving from it, after both.
 // The positive delivery check on each call is what actually exercises this
 // ticket's wiring — a negative-only "still open" check would pass against an
@@ -190,7 +189,7 @@ func TestClientEventChan_EngineNeverClosesTheConsumersChannel(t *testing.T) {
 
 	for _, id := range []int{10, 11} {
 		be := newFakeRealtimeBackend(t)
-		h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+		h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 		waitBackendReady(t, be, h)
 
 		ch <- clientEventRaw(id)
@@ -220,7 +219,7 @@ func TestClientEventChan_EngineNeverClosesTheConsumersChannel(t *testing.T) {
 // The positive proof (one event actually reaches the backend) comes first:
 // without it, "the idle timer still fires" would hold trivially against an
 // inert stub that never reads the channel at all, which proves nothing about
-// WithClientEventChan's wiring.
+// WithClientEventChanFor's wiring.
 //
 // non-interference — paired: asserts one consumer event actually reaches the backend before checking that steady consumer traffic against a silent backend still ends the call with "idle timeout"
 func TestClientEventChan_ConsumerEventDoesNotResetIdleTimer(t *testing.T) {
@@ -228,7 +227,7 @@ func TestClientEventChan_ConsumerEventDoesNotResetIdleTimer(t *testing.T) {
 
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
-		WithClientEventChan(ch),
+		withClientEventChan(ch),
 		WithIdleTimeout(idleGapTimeout),
 	))
 	waitBackendReady(t, be, h)
@@ -297,7 +296,7 @@ func TestClientEventChan_ClosedChannelDoesNotBusyLoop(t *testing.T) {
 	close(closed)
 
 	baseline := measureCallCPU(t, window)
-	withClosed := measureCallCPU(t, window, WithClientEventChan(closed))
+	withClosed := measureCallCPU(t, window, withClientEventChan(closed))
 
 	if withClosed > baseline+50*time.Millisecond {
 		t.Fatalf("a closed consumer channel must not busy-loop: baseline CPU %v, with-closed-channel CPU %v (over a %v wall-clock window)",
@@ -308,7 +307,6 @@ func TestClientEventChan_ClosedChannelDoesNotBusyLoop(t *testing.T) {
 // --- no goroutine leak -------------------------------------------------
 
 // TestClientEventChan_NoEngineGoroutineOutlivesTheCall mirrors
-// TestTranscriptChan_NoEngineGoroutineOutlivesTheCall and
 // TestServerEventChan_NoGoroutineOutlivesCallAndEventsActuallyFlow: measured
 // differentially, since each call leaves fixed overhead behind. The ticket's
 // own DoD item: "No engine goroutine outlives a call whose consumer never
@@ -335,7 +333,7 @@ func TestClientEventChan_NoEngineGoroutineOutlivesTheCall(t *testing.T) {
 			var ch chan json.RawMessage
 			if withConsumer {
 				ch = make(chan json.RawMessage, 1)
-				opts = append(opts, WithClientEventChan(ch))
+				opts = append(opts, withClientEventChan(ch))
 			}
 			h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), opts...))
 			waitBackendReady(t, be, h)
@@ -411,7 +409,7 @@ func TestClientEventChan_SendFailureEndsCallWithLoggedError(t *testing.T) {
 
 	ch := make(chan json.RawMessage, 1)
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	failWrites.Store(true)
@@ -443,7 +441,7 @@ func TestClientEventChan_NeverWrittenChannelDoesNotBlockTheCall(t *testing.T) {
 	ch := make(chan json.RawMessage) // unbuffered, never written, never closed
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 	seen := h.countMediaFrames(t)
 
@@ -458,7 +456,7 @@ func TestClientEventChan_NeverWrittenChannelDoesNotBlockTheCall(t *testing.T) {
 
 // TestClientEventChan_AbsentOptionIsTodaysBehaviour guards observable
 // behavior 5 verbatim: "With no option supplied, behaviour is byte-identical
-// to today." Supplying no WithClientEventChan option must leave the call
+// to today." Supplying no WithClientEventChanFor option must leave the call
 // running exactly as it did before this option existed.
 //
 // regression — guards: "With no option supplied, behaviour is byte-identical to today."
@@ -470,7 +468,7 @@ func TestClientEventChan_AbsentOptionIsTodaysBehaviour(t *testing.T) {
 
 	be.emitOnce(t, map[string]string{"type": "response.output_audio.delta", "delta": carrierPayloadB64()})
 	waitFor(t, 5*time.Second, func() bool { return seen() > 0 })
-	assertStillRunning(t, h, "no WithClientEventChan option must leave the call exactly as it was")
+	assertStillRunning(t, h, "no WithClientEventChanFor option must leave the call exactly as it was")
 }
 
 // --- AATK-93: refuse session.update on the client-event channel ------------
@@ -548,7 +546,7 @@ func TestClientEventChan_SessionUpdateRefusedButCallContinues(t *testing.T) {
 	ch := make(chan json.RawMessage, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	ch <- sessionUpdateRaw(200)
@@ -585,7 +583,7 @@ func TestClientEventChan_SessionUpdateRefusalIsLogged(t *testing.T) {
 
 	ch := make(chan json.RawMessage, testChanBuffer)
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	ch <- sessionUpdateRaw(210)
@@ -619,7 +617,7 @@ func TestClientEventChan_SessionUpdateRefusalLoggedOncePerOccurrence(t *testing.
 
 	ch := make(chan json.RawMessage, testChanBuffer)
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	ch <- sessionUpdateRaw(220)
@@ -646,7 +644,7 @@ func TestClientEventChan_SessionUpdateRefusalLoggedOncePerOccurrence(t *testing.
 func TestClientEventChan_TypeMentioningSessionUpdateStillReachesBackend(t *testing.T) {
 	ch := make(chan json.RawMessage, testChanBuffer)
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	event := sessionUpdateStringPayload(230)
@@ -672,7 +670,7 @@ func TestClientEventChan_TypeMentioningSessionUpdateStillReachesBackend(t *testi
 func TestClientEventChan_SessionPrefixedTypeStillReachesBackend(t *testing.T) {
 	ch := make(chan json.RawMessage, testChanBuffer)
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	event := json.RawMessage(fmt.Sprintf(
@@ -694,7 +692,7 @@ func TestClientEventChan_SessionPrefixedTypeStillReachesBackend(t *testing.T) {
 func TestClientEventChan_ResponseCreateReachesBackendByteForByte(t *testing.T) {
 	ch := make(chan json.RawMessage, testChanBuffer)
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	event := responseCreateRaw(240)
@@ -727,7 +725,7 @@ func TestClientEventChan_UnreadableTypeForwardedUnchanged(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ch := make(chan json.RawMessage, testChanBuffer)
 			be := newFakeRealtimeBackend(t)
-			h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+			h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 			waitBackendReady(t, be, h)
 
 			ch <- tc.raw
@@ -762,7 +760,7 @@ func TestClientEventChan_NonStringTypeForwardedUnchanged(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ch := make(chan json.RawMessage, testChanBuffer)
 			be := newFakeRealtimeBackend(t)
-			h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+			h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 			waitBackendReady(t, be, h)
 
 			ch <- tc.raw
@@ -783,7 +781,7 @@ func TestClientEventChan_SessionUpdateRefusedMidStreamDoesNotDisturbSurroundingE
 	ch := make(chan json.RawMessage, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	ch <- clientEventRaw(270)
@@ -806,8 +804,8 @@ func TestClientEventChan_SessionUpdateRefusedMidStreamDoesNotDisturbSurroundingE
 
 // TestClientEventChanFor_SessionUpdateRefusedOnResolverPath pins the refusal
 // to the shared path both client-event constructors resolve through, not to
-// WithClientEventChan's constructor. Every AATK-93 test above uses
-// WithClientEventChan; an implementation that filters inside that
+// WithClientEventChanFor's constructor. Every AATK-93 test above uses
+// WithClientEventChanFor; an implementation that filters inside that
 // constructor instead of in the shared handleClientEvent would pass every
 // one of them while leaving WithClientEventChanFor's per-call resolver path
 // completely unprotected. Mirrors
@@ -861,7 +859,7 @@ func TestClientEventChan_SessionUpdateRefusalDoesNotResetIdleTimer(t *testing.T)
 
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
-		WithClientEventChan(ch),
+		withClientEventChan(ch),
 		WithIdleTimeout(idleGapTimeout),
 	))
 	waitBackendReady(t, be, h)

@@ -1,28 +1,7 @@
 package telephony
 
-import "encoding/binary"
-
 // MuLawSilence is the μ-law code for the silence byte (zero PCM value).
 const MuLawSilence = byte(0xFF)
-
-// WalkWAVChunks walks a WAV file's RIFF sub-chunks, starting immediately after
-// the 12-byte "RIFF"+size+"WAVE" header, and invokes visit for each chunk found
-// (its 4-byte id, the offset of its body, and its declared size). Chunk bodies
-// are word-aligned per the RIFF spec — an odd-sized chunk is followed by one pad
-// byte before the next chunk header — which this walk accounts for. Iteration
-// stops as soon as visit returns false, or the chunk headers run past the end of
-// wav.
-func WalkWAVChunks(wav []byte, visit func(id string, bodyOffset, size int) (keepGoing bool)) {
-	for i := 12; i+8 <= len(wav); {
-		id := string(wav[i : i+4])
-		sz := int(binary.LittleEndian.Uint32(wav[i+4 : i+8]))
-		body := i + 8
-		if !visit(id, body, sz) {
-			return
-		}
-		i = body + sz + (sz & 1)
-	}
-}
 
 // LinearToMuLaw encodes a 16-bit PCM sample to a G.711 μ-law byte.
 // Finds the μ-law byte that best represents the input by searching all 256 values.

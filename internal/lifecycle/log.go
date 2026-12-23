@@ -1,7 +1,7 @@
 // Package lifecycle implements the common child-launch machinery shared by
 // every server type — process-group isolation, per-server environment
-// overlay, and log-file management — plus the two launchers whose command
-// shapes need no further logic (mlx, exec). See design/aa-server-status.md §4,
+// overlay, and log-file management — plus the launcher whose command shape needs
+// no further logic (exec). See design/aa-server-status.md §4,
 // §6.4, §9.
 package lifecycle
 

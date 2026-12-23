@@ -36,8 +36,8 @@ import (
 func markHarness(t *testing.T, url string, requests <-chan string, echoes chan<- MarkEcho) *realtimeHarness {
 	t.Helper()
 	return newRealtimeHarnessWith(t, NewStreamHandler(url,
-		WithMarkRequestChan(requests),
-		WithMarkEchoChan(echoes),
+		withMarkRequestChan(requests),
+		withMarkEchoChan(echoes),
 	))
 }
 
@@ -448,8 +448,8 @@ func TestMarkRequestChan_DoesNotResetTheIdleGuard(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
 		WithIdleTimeout(idleGapTimeout),
-		WithMarkRequestChan(requests),
-		WithMarkEchoChan(echoes),
+		withMarkRequestChan(requests),
+		withMarkEchoChan(echoes),
 	))
 	waitBackendReady(t, be, h)
 

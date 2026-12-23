@@ -71,10 +71,6 @@ func validatePorts(s Server, owners map[int]string) error {
 
 func validateType(s Server) error {
 	switch s.Type {
-	case TypeMLX:
-		if s.Model == "" {
-			return fmt.Errorf("server %q: type mlx requires 'model'", s.Name)
-		}
 	case TypePython:
 		if s.Venv == "" || s.Entry == "" || len(s.Packages) == 0 {
 			return fmt.Errorf("server %q: type python requires 'venv', 'entry', and 'packages'", s.Name)
@@ -97,7 +93,7 @@ func validateType(s Server) error {
 			return fmt.Errorf("server %q: 'teardown_args' is only valid with detached = true", s.Name)
 		}
 	default:
-		return fmt.Errorf("server %q: unknown type %q (must be mlx, python, exec, or source)", s.Name, s.Type)
+		return fmt.Errorf("server %q: unknown type %q (must be python, exec, or source)", s.Name, s.Type)
 	}
 	return nil
 }
@@ -185,12 +181,12 @@ func validateSourceExec(s Server) error {
 // promptCapableTypes are the server types whose launch path actually reads
 // Server.Args, and therefore the only ones a [server.prompt] can affect
 // *through its args branches*. ExecCommand and SourceCommand return Args
-// verbatim; MLXCommand and PythonCommand build their arguments from
-// model/entry/venv and never look at Args at all.
+// verbatim; PythonCommand builds its arguments from entry/venv and never looks
+// at Args at all.
 //
 // There is no equivalent restriction for the env branches: every LaunchXxx
 // funnels through launchWithCommand, which always passes Server.Env, so a
-// prompt's env reaches all four types.
+// prompt's env reaches every type.
 var promptCapableTypes = []ServerType{TypeExec, TypeSource}
 
 // promptDeclaresArgs reports whether either branch would append launch args —
@@ -202,14 +198,14 @@ func promptDeclaresArgs(p *PromptSpec) bool {
 // validatePrompt rejects a [server.prompt] that could not do what it says.
 //
 // The type check is the interesting one: without it, declaring an args-carrying
-// prompt on an mlx or python server would print a question, block for an
+// prompt on a python server would print a question, block for an
 // answer, and then discard it — the launch args are built from other fields
 // entirely. That is far worse than a config error, because it looks like it
 // works.
 //
 // It is gated on the args branches rather than on the prompt's mere presence,
 // because that is exactly what the rationale covers. Env reaches every type, so
-// an env-only prompt on an mlx server does take effect and rejecting it would
+// an env-only prompt on a python server does take effect and rejecting it would
 // forbid a working config. An args-carrying prompt stays rejected on those
 // types even when it also declares env: the args half is still discarded, and
 // "some of your answer was silently dropped" is the same failure in a costume.
@@ -224,7 +220,7 @@ func validatePrompt(s Server) error {
 	// the answer — the same silent no-op the type check below exists to prevent,
 	// just arrived at from the other direction. Gating that check on args (so
 	// env-only prompts pass) would otherwise have made a branchless prompt newly
-	// legal on mlx and python, widening the hole rather than narrowing it.
+	// legal on python, widening the hole rather than narrowing it.
 	if !promptDeclaresArgs(s.Prompt) && len(s.Prompt.YesEnv) == 0 && len(s.Prompt.NoEnv) == 0 {
 		return fmt.Errorf("server %q: prompt declares no yes_args/no_args/yes_env/no_env, so the answer would change nothing", s.Name)
 	}

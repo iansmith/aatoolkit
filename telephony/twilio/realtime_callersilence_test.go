@@ -455,7 +455,7 @@ func TestCallerSilence_AFunctionCallKeepsTheReplyPending(t *testing.T) {
 	t.Run("before the echo", func(t *testing.T) {
 		events := make(chan ServerEvent, 256)
 		be := newFakeRealtimeBackend(t)
-		h := silenceHarness(t, be.url(), WithCallerSilenceTimeout(d), WithServerEventChan(events))
+		h := silenceHarness(t, be.url(), WithCallerSilenceTimeout(d), withServerEventChan(events))
 		waitBackendReady(t, be, h)
 		wire := h.captureCarrierWire(t)
 
@@ -712,8 +712,8 @@ func TestCallerSilence_EngineMarksNeverReachTheConsumer(t *testing.T) {
 	echoes := make(chan MarkEcho, testChanBuffer)
 	be := newFakeRealtimeBackend(t)
 	h := silenceHarness(t, be.url(),
-		WithMarkRequestChan(requests),
-		WithMarkEchoChan(echoes),
+		withMarkRequestChan(requests),
+		withMarkEchoChan(echoes),
 		WithFarewellAudio(farewellTestClip()),
 		WithCallerSilenceTimeout(d))
 	waitBackendReady(t, be, h)

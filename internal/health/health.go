@@ -240,7 +240,7 @@ type PollConfig struct {
 	// PollInterval is the delay between retries after a failed probe.
 	PollInterval time.Duration
 	// ReadyTimeout bounds the whole poll loop (per-server override of the
-	// supervisor default, e.g. 90s for cold mlx weight loads).
+	// supervisor default, e.g. 90s for cold model weight loads).
 	ReadyTimeout time.Duration
 
 	// ServerName and LogPath are carried into the timeout error so a

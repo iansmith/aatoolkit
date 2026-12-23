@@ -421,7 +421,7 @@ func TestProbeStaleness_NonSourceType_Errors(t *testing.T) {
 
 	s := config.Server{
 		Name:   "chat-llm",
-		Type:   config.TypeMLX,
+		Type:   config.TypeExec,
 		Build:  "go build -o " + onDisk + " ./testdata/buildable_v1",
 		Binary: onDisk,
 	}

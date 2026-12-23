@@ -1,16 +1,14 @@
 // Package driver is the compiled engine an agent runs on: the LLM HTTP client
-// (Host, a host.Host implementation), TTS synthesis + playback, the serial speech
-// queue, and health/Twilio HTTP servers. An
-// agent supplies its particulars — tiers, TTS transport, and a system-prompt
-// provider — through Config and stands the driver up with New. It bakes in no
-// agent identity: prompts and policy come from the caller.
+// (Host, a host.Host implementation) and health/Twilio HTTP servers. An agent
+// supplies its particulars — tiers and a system-prompt provider — through
+// Config and stands the driver up with New. It bakes in no agent identity:
+// prompts and policy come from the caller.
 package driver
 
 import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,8 +16,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,7 +23,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/iansmith/aatoolkit/host"
-	"github.com/iansmith/aatoolkit/telephony"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -82,8 +77,6 @@ type Host struct {
 	tiers       map[string]Tier
 	client      *http.Client
 	prompt      func() string // agent-supplied system-prompt provider (see Config.Prompt)
-	tts         TTSConfig
-	speech      *speechQueue // serial TTS worker so an ack and the answer don't overlap
 	history     []message
 	userContext func(ctx context.Context, queryText string) string // the one user-context provider; New folds Config.UserContext/UserContextCtx into it
 	histMu      sync.Mutex
@@ -92,14 +85,13 @@ type Host struct {
 	tracerProvider trace.TracerProvider
 }
 
-// Config is what an agent supplies to stand up a driver: its LLM tiers, TTS
-// transport, and a system-prompt provider. The engine holds none of this by
+// Config is what an agent supplies to stand up a driver: its LLM tiers and a
+// system-prompt provider. The engine holds none of this by
 // default — a different agent (with its own prompt, tiers, policy) constructs its
 // own Config. Prompt is called every turn and may be any func() string (file,
 // embed, remote, constant).
 type Config struct {
 	Tiers  map[string]Tier
-	TTS    TTSConfig
 	Prompt func() string
 
 	// UserContext supplies an optional user-context block, injected as a
@@ -148,7 +140,7 @@ type Config struct {
 	TracerProvider trace.TracerProvider
 }
 
-// New builds a driver Host from cfg, wiring the serial speech queue internally.
+// New builds a driver Host from cfg.
 func New(cfg Config) *Host {
 	userContext := cfg.UserContextCtx
 	if userContext == nil && cfg.UserContext != nil {
@@ -163,24 +155,16 @@ func New(cfg Config) *Host {
 		// hop to an unrelated host strips it); the fleet's standing rule is
 		// not to lean on that but to surface a 30x from an LLM upstream as
 		// the response it is, so the request is never replayed against a
-		// host the operator did not configure. The TTS request shares this
-		// client; a local sidecar does not redirect, and a
-		// remote one that did would now report the 30x rather than follow it.
+		// host the operator did not configure.
 		client: &http.Client{
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
 		},
 		prompt:         cfg.Prompt,
-		tts:            cfg.TTS,
 		userContext:    userContext,
 		tracerProvider: cfg.TracerProvider,
 	}
-	h.speech = newSpeechQueue(func(text []byte, voice string, speed float64) {
-		if err := h.synthesizeAndPlay(string(text), voice, speed); err != nil {
-			fmt.Fprintf(os.Stderr, "voice: %v\n", err)
-		}
-	})
 	return h
 }
 
@@ -190,17 +174,7 @@ type message struct {
 	Content string `json:"content"`
 }
 
-// TTSConfig is the driver's fixed TTS transport config for Supertonic's native
-// /v1/tts endpoint (the OpenAI-compatible /v1/audio/speech has no speed knob).
-// The tunable per-call settings — voice and speed — are owned by the interpreted
-// policy and passed into Speak, so /voice and /speed change them live.
-type TTSConfig struct {
-	URL    string // .../v1/tts
-	Lang   string // ISO code, e.g. "en"
-	Format string // wav / flac / ogg — wav plays via afplay
-}
-
-const minSegmentChars = 30 // minimum buffer length before a punctuation boundary triggers a TTS flush
+const minSegmentChars = 30 // minimum buffer length before a punctuation boundary triggers a segment flush
 
 // Send implements host.Host. contextWindow is the already serialized `messages`
 // array; tier is "fast" | "deep". Returns content, reasoning (empty if the
@@ -472,7 +446,7 @@ func decodeSSELine(line string) (delta sseDelta, ok bool, err error) {
 }
 
 // isSegmentDelimiter reports whether b is one of the punctuation boundaries
-// that can trigger a TTS segment flush.
+// that can trigger a segment flush.
 func isSegmentDelimiter(b byte) bool {
 	switch b {
 	case '.', '?', '!', ',', '\n':
@@ -482,7 +456,7 @@ func isSegmentDelimiter(b byte) bool {
 }
 
 // segmentAccumulator buffers streamed text and reports when it should be
-// flushed to TTS: at a delimiter (. ? ! , \n) once the buffer has crossed
+// flushed: at a delimiter (. ? ! , \n) once the buffer has crossed
 // min chars, keeping the delimiter, or unconditionally when force-flushed at
 // end-of-stream. A pure-whitespace buffer is never flushed.
 type segmentAccumulator struct {
@@ -511,7 +485,7 @@ func (s *segmentAccumulator) flush() (string, bool) {
 }
 
 // take drains the buffer and reports whether it held anything worth sending;
-// pure whitespace is discarded rather than sent to TTS.
+// pure whitespace is discarded rather than handed on.
 func (s *segmentAccumulator) take() (string, bool) {
 	text := s.buf.String()
 	s.buf.Reset()
@@ -537,7 +511,7 @@ type streamState struct {
 }
 
 // processSSELine decodes one SSE line, folds it into st, and calls onSegment
-// for any TTS segment boundary the new content crosses. It returns an error
+// for any segment boundary the new content crosses. It returns an error
 // for a malformed chunk or an upstream error payload; lines needing no work
 // (blank, non-data, [DONE]) are a no-op. A choice-less chunk counts as a
 // chunk and contributes its model, id and usage, but its empty delta leaves
@@ -580,9 +554,9 @@ func processSSELine(line string, st *streamState, onSegment func(string)) error 
 // time a punctuation boundary is reached with enough accumulated text. The
 // returned slices are the fully assembled (content, reasoning). Segments are
 // flushed when the buffer crosses ~30 chars and a delimiter (. ? ! , \n) is
-// seen; the delimiter is kept at the end of the segment so the TTS has the
-// punctuation it needs for natural cadence. It is SendStreamContext under
-// context.Background(), so sendTimeout (300 s) alone bounds it.
+// seen; the delimiter is kept at the end of the segment, so a consumer that
+// speaks it has the punctuation it needs for natural cadence. It is
+// SendStreamContext under context.Background(), so sendTimeout (300 s) alone bounds it.
 func (h *Host) SendStream(contextWindow []byte, tier string, onSegment func(string)) ([]byte, []byte, error) {
 	return h.SendStreamContext(context.Background(), contextWindow, tier, onSegment)
 }
@@ -837,167 +811,6 @@ func (h *Host) ContextFor(ctx context.Context, queryText string) []byte {
 	h.histMu.Unlock()
 	b, _ := json.Marshal(msgs)
 	return b
-}
-
-// Speak implements host.Host. It queues synthesis+playback on the serial speech
-// worker and returns immediately, so the turn's text prints without waiting for
-// audio; a failure is logged to stderr and never breaks the turn. No cgo — the
-// ONNX runtime lives in the separate `supertonic serve` process; the driver only
-// does an HTTP POST and shells out to afplay.
-func (h *Host) Speak(text []byte, voice string, speed float64) error {
-	if plain := speechText(text); plain != "" {
-		h.speech.enqueue([]byte(plain), voice, speed) // non-blocking; plays after any queued clips
-	}
-	return nil
-}
-
-// CancelQueued implements host.Host: drops all pending clips from the speech
-// queue without rendering them. Call alongside Forget() on stream errors so
-// orphaned segments don't play from a rolled-back turn.
-func (h *Host) CancelQueued() { h.speech.cancelQueued() }
-
-// SpeakSync is Speak that blocks until playback finishes, so callers can play
-// clips in sequence (used by /voicetest).
-func (h *Host) SpeakSync(text []byte, voice string, speed float64) error {
-	if plain := speechText(text); plain != "" {
-		<-h.speech.enqueue([]byte(plain), voice, speed) // wait for this clip to finish
-	}
-	return nil
-}
-
-// SynthesizeWAV fetches synthesized WAV bytes from the TTS server without playing them.
-func (h *Host) SynthesizeWAV(ctx context.Context, text []byte, voice string, speed float64) ([]byte, error) {
-	body, err := json.Marshal(map[string]any{
-		"text":            string(text),
-		"voice":           voice,
-		"lang":            h.tts.Lang,
-		"speed":           speed,
-		"response_format": h.tts.Format,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", h.tts.URL, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := h.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("calling TTS %s: %w", h.tts.URL, err)
-	}
-	defer resp.Body.Close()
-
-	audio, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("TTS %s: status %d: %.200s", h.tts.URL, resp.StatusCode, audio)
-	}
-
-	return audio, nil
-}
-
-func (h *Host) synthesizeAndPlay(plain, voice string, speed float64) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-
-	audio, err := h.SynthesizeWAV(ctx, []byte(plain), voice, speed)
-	if err != nil {
-		return err
-	}
-
-	return playAudio(audio, h.tts.Format)
-}
-
-// speechText reduces model output (often markdown) to plain prose for TTS: drop
-// fenced code blocks, unwrap links, strip list markers and inline markup.
-func speechText(text []byte) string {
-	s := string(text)
-	s = reFenced.ReplaceAllString(s, " ")
-	s = reLink.ReplaceAllString(s, "$1")
-	s = reListLead.ReplaceAllString(s, "")
-	s = reMarkup.ReplaceAllString(s, "")
-	return strings.TrimSpace(s)
-}
-
-var (
-	reFenced   = regexp.MustCompile("(?s)```.*?```")
-	reLink     = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-	reListLead = regexp.MustCompile(`(?m)^[ \t]*(?:[-+*]|\d+\.)[ \t]+`)
-	reMarkup   = regexp.MustCompile("[`*_#>]+")
-)
-
-// playAudio writes audio to a temp file and plays it with afplay (macOS, no
-// cgo). Blocks until playback finishes; callers run it off the main turn.
-func playAudio(audio []byte, format string) error {
-	audio = padWAVSilence(audio) // afplay clips the tail of playback — pad with silence
-	ext := format
-	if ext == "" {
-		ext = "wav"
-	}
-	f, err := os.CreateTemp("", "tts-*."+ext)
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if _, err := f.Write(audio); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return exec.Command("afplay", tmp).Run()
-}
-
-// padWAVSilence appends trailing silence to a PCM WAV so afplay doesn't clip the
-// end of speech. afplay tends to exit just before its buffer fully drains,
-// dropping the last fraction of a second — and it does this REGARDLESS of clip
-// length (a long answer's final word gets cut just like a short clip's), so we
-// always append a fixed tail. The clipped part then lands in the silence, not
-// the speech. Anything it can't parse as a WAV is returned unchanged.
-func padWAVSilence(wav []byte) []byte {
-	// tailSeconds is the fixed pad; very short clips get mangled worse, so their
-	// total length is additionally floored up to minSeconds.
-	const tailSeconds = 1.0
-	const minSeconds = 4.0
-	if len(wav) < 12 || string(wav[0:4]) != "RIFF" || string(wav[8:12]) != "WAVE" {
-		return wav
-	}
-	byteRate := 0
-	dataSizeOff, dataEnd := -1, -1
-	telephony.WalkWAVChunks(wav, func(id string, body, sz int) bool {
-		switch id {
-		case "fmt ":
-			if body+16 <= len(wav) {
-				byteRate = int(binary.LittleEndian.Uint32(wav[body+8 : body+12]))
-			}
-		case "data":
-			dataSizeOff, dataEnd = body-4, body+sz
-			return false
-		}
-		return true
-	})
-	// dataEnd < dataSizeOff+4 guards a malformed chunk size with the high bit
-	// set (negative sz), which would wrap dataBytes below zero.
-	if byteRate <= 0 || dataSizeOff < 0 || dataEnd < dataSizeOff+4 || dataEnd > len(wav) {
-		return wav
-	}
-	dataBytes := dataEnd - (dataSizeOff + 4)
-	// A fixed tail, raised to the short-clip floor when the clip is shorter than
-	// minSeconds. byteRate > 0 and tailSeconds > 0, so this is always positive.
-	padBytes := int(float64(byteRate) * tailSeconds)
-	if floor := int(float64(byteRate)*minSeconds) - dataBytes; floor > padBytes {
-		padBytes = floor
-	}
-	out := make([]byte, dataEnd, dataEnd+padBytes)
-	copy(out, wav[:dataEnd])
-	out = append(out, make([]byte, padBytes)...)
-	binary.LittleEndian.PutUint32(out[dataSizeOff:dataSizeOff+4], uint32(dataBytes+padBytes))
-	binary.LittleEndian.PutUint32(out[4:8], uint32(len(out)-8))
-	return out
 }
 
 // ---------------------------------------------------------------------------

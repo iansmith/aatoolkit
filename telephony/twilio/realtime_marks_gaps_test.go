@@ -110,7 +110,7 @@ func TestMarkRequestChan_ClosedChannelDoesNotBusyLoop(t *testing.T) {
 	close(closed)
 
 	baseline := measureCallCPU(t, window)
-	withClosed := measureCallCPU(t, window, WithMarkRequestChan(closed))
+	withClosed := measureCallCPU(t, window, withMarkRequestChan(closed))
 
 	if withClosed > baseline+50*time.Millisecond {
 		t.Fatalf("a closed mark-request channel must not busy-loop: baseline CPU %v, with-closed-channel CPU %v (over a %v wall-clock window)",

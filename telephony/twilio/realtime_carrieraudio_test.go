@@ -17,8 +17,8 @@ import (
 // carrierMediaSink is the carrier-facing side of Bridge — it writes the
 // backend's audio and barge-in signals to the Twilio Media Streams
 // WebSocket — and today there is no way to observe what it sent. This ticket
-// adds WithCarrierAudioChan / WithCarrierAudioChanFor, mirroring the shape
-// WithServerEventChan already uses: the consumer owns its channel, the engine
+// adds WithCarrierAudioChanFor / WithCarrierAudioChanFor, mirroring the shape
+// WithServerEventChanFor already uses: the consumer owns its channel, the engine
 // never closes it, and delivery is non-blocking so a slow or absent consumer
 // never stalls carrier audio (the same hazard AATK-75/AATK-79 fought for
 // transcripts, and the reason this ticket was rewritten away from a
@@ -140,7 +140,7 @@ func TestCarrierAudioChan_ConsumerReceivesMediaPayload(t *testing.T) {
 	ch := make(chan CarrierAudio, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithCarrierAudioChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withCarrierAudioChan(ch)))
 	waitBackendReady(t, be, h)
 	wire := h.captureCarrierWire(t)
 
@@ -180,7 +180,7 @@ func TestCarrierAudioChan_ConsumerReceivesClearRecord(t *testing.T) {
 	ch := make(chan CarrierAudio, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithCarrierAudioChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withCarrierAudioChan(ch)))
 	waitBackendReady(t, be, h)
 
 	be.emitOnce(t, map[string]string{"type": "input_audio_buffer.speech_started"})
@@ -201,7 +201,7 @@ func TestCarrierAudioChan_ConsumerReceivesClearRecord(t *testing.T) {
 // --- behavior 3: the engine never closes the consumer's channel ------------
 
 // TestCarrierAudioChan_EngineNeverClosesTheConsumersChannel mirrors
-// TestTranscriptChan_EngineNeverClosesTheConsumersChannel and
+// TestServerEventChan_EngineNeverClosesTheConsumersChannel and
 // TestClientEventChan_EngineNeverClosesTheConsumersChannel: a channel reused
 // across two calls must still be open, and receiving from it, after both.
 // The positive delivery check on each call is what actually exercises this
@@ -212,7 +212,7 @@ func TestCarrierAudioChan_EngineNeverClosesTheConsumersChannel(t *testing.T) {
 
 	for i, payload := range []string{distinctCarrierPayload(0xAA), distinctCarrierPayload(0xBB)} {
 		be := newFakeRealtimeBackend(t)
-		h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithCarrierAudioChan(ch)))
+		h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withCarrierAudioChan(ch)))
 		waitBackendReady(t, be, h)
 
 		be.emitOnce(t, map[string]string{"type": "response.output_audio.delta", "delta": payload})
@@ -242,7 +242,7 @@ func TestCarrierAudioChan_EngineNeverClosesTheConsumersChannel(t *testing.T) {
 
 // TestCarrierAudioChan_ConsumerThatNeverReadsDoesNotStallAudio pins the DoD
 // item "A consumer that never reads does not delay carrier audio." Mirrors
-// TestTranscriptChan_ConsumerThatNeverReadsDoesNotStallAudio: a tiny,
+// TestServerEventChan_ConsumerThatNeverReadsDoesNotStallAudio: a tiny,
 // undrained consumer channel must not slow the carrier-facing writes that
 // share the same backend read loop.
 //
@@ -256,7 +256,7 @@ func TestCarrierAudioChan_ConsumerThatNeverReadsDoesNotStallAudio(t *testing.T) 
 	ch := make(chan CarrierAudio, 1) // deliberately tiny
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithCarrierAudioChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withCarrierAudioChan(ch)))
 	waitBackendReady(t, be, h)
 	seen := h.countMediaFrames(t)
 
@@ -284,8 +284,8 @@ func TestCarrierAudioChan_ConsumerThatNeverReadsDoesNotStallAudio(t *testing.T) 
 // that stalled the backend read loop would starve the activity signal
 // bridge.Activity() feeds and end the call reporting "idle timeout" —
 // blaming the backend for a consumer's fault, the same interaction
-// TestTranscriptChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer guards for
-// transcripts.
+// TestServerEventChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer guards for
+// server events.
 //
 // non-interference — paired: first proves the channel is
 // genuinely wired (one record must actually reach it) before checking that
@@ -298,7 +298,7 @@ func TestCarrierAudioChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer(t *testi
 
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
-		WithCarrierAudioChan(ch),
+		withCarrierAudioChan(ch),
 		WithIdleTimeout(idleGapTimeout),
 	))
 	waitBackendReady(t, be, h)
@@ -333,7 +333,7 @@ func TestCarrierAudioChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer(t *testi
 // TestCarrierAudioChan_NoEngineGoroutineOutlivesTheCall pins the DoD item
 // "No engine goroutine outlives a call whose consumer never reads.
 // Differential measurement, as AATK-79, and mutation-checked." Mirrors
-// TestTranscriptChan_NoEngineGoroutineOutlivesTheCall and
+// TestServerEventChan_NoGoroutineOutlivesCallAndEventsActuallyFlow and
 // TestClientEventChan_NoEngineGoroutineOutlivesTheCall: measured
 // differentially, since each call leaves fixed overhead behind (the
 // httptest server and carrier conn live until t.Cleanup), so an absolute
@@ -359,7 +359,7 @@ func TestCarrierAudioChan_NoEngineGoroutineOutlivesTheCall(t *testing.T) {
 				// present and permanently behind after its proof read,
 				// which is the worst case.
 				ch = make(chan CarrierAudio, 1)
-				opts = append(opts, WithCarrierAudioChan(ch))
+				opts = append(opts, withCarrierAudioChan(ch))
 			}
 			h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), opts...))
 			waitBackendReady(t, be, h)
@@ -426,7 +426,7 @@ func TestCarrierAudioChan_DropIsLogged(t *testing.T) {
 	ch := make(chan CarrierAudio, 1) // tiny, never drained
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithCarrierAudioChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withCarrierAudioChan(ch)))
 	waitBackendReady(t, be, h)
 
 	for i := 0; i < 20; i++ {
@@ -442,7 +442,7 @@ func TestCarrierAudioChan_DropIsLogged(t *testing.T) {
 // --- behavior 7: unset is byte-identical to today --------------------------
 
 // TestCarrierAudioChan_AbsentOptionIsTodaysBehaviour guards the DoD item
-// "Unset is byte-identical to today." Supplying no WithCarrierAudioChan
+// "Unset is byte-identical to today." Supplying no WithCarrierAudioChanFor
 // option must leave the call running exactly as it did before this option
 // existed.
 //
@@ -456,7 +456,7 @@ func TestCarrierAudioChan_AbsentOptionIsTodaysBehaviour(t *testing.T) {
 
 	be.emitOnce(t, map[string]string{"type": "response.output_audio.delta", "delta": carrierPayloadB64()})
 	waitFor(t, 5*time.Second, func() bool { return seen() > 0 })
-	assertStillRunning(t, h, "no WithCarrierAudioChan option must leave the call exactly as it was")
+	assertStillRunning(t, h, "no WithCarrierAudioChanFor option must leave the call exactly as it was")
 }
 
 // --- gap tests from adversary round 1 --------------------------------------
@@ -485,7 +485,7 @@ func TestCarrierAudioChan_ClearRecordMatchesTheCarrierWire(t *testing.T) {
 	ch := make(chan CarrierAudio, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithCarrierAudioChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withCarrierAudioChan(ch)))
 	waitBackendReady(t, be, h)
 	wire := h.captureCarrierWire(t)
 
@@ -541,7 +541,7 @@ func TestCarrierAudioChan_RecordsArriveInOrder(t *testing.T) {
 	ch := make(chan CarrierAudio, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithCarrierAudioChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withCarrierAudioChan(ch)))
 	waitBackendReady(t, be, h)
 	wire := h.captureCarrierWire(t)
 
@@ -588,7 +588,7 @@ func TestCarrierAudioChan_RecordsArriveInOrder(t *testing.T) {
 //
 // This can, and it does not depend on buffer pressure or on timing. bridge.Events()
 // is ONE channel, and a value sent on a channel is received by exactly ONE receiver.
-// HandleStreamRealtime already runs `deliver(bridge.Events(), cfg.serverEventChan(start), …)`
+// HandleStreamRealtime already runs `deliver(bridge.Events(), perCall(cfg.serverEventChanFor, start), …)`
 // unconditionally, so an implementation that reads Events() to source its clears must
 // either steal from that drain — splitting the stream, so each consumer sees roughly
 // half — or replace it, so the server-event consumer sees nothing at all. Both are
@@ -637,7 +637,7 @@ func TestCarrierAudioChan_RecordsArriveInOrder(t *testing.T) {
 // non-interference — paired: the positive half is that all N clears
 // reach the consumer's carrier-audio channel (an inert or unwired option fails here
 // first, so the negative half cannot pass vacuously); the negative half is that
-// installing WithCarrierAudioChan costs WithServerEventChan none of its events
+// installing WithCarrierAudioChanFor costs WithServerEventChanFor none of its events
 func TestCarrierAudioChan_ClearsDoNotComeFromTheServerEventStream(t *testing.T) {
 	const clears = 6
 
@@ -646,8 +646,8 @@ func TestCarrierAudioChan_ClearsDoNotComeFromTheServerEventStream(t *testing.T) 
 
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
-		WithCarrierAudioChan(audio),
-		WithServerEventChan(events),
+		withCarrierAudioChan(audio),
+		withServerEventChan(events),
 	))
 	waitBackendReady(t, be, h)
 	wire := h.captureCarrierWire(t)
@@ -720,7 +720,7 @@ func TestCarrierAudioChan_ClearsDoNotComeFromTheServerEventStream(t *testing.T) 
 // payloads reach the consumer's carrier-audio channel, byte-identical to what the
 // carrier received (an inert or unwired option fails here first, so the negative
 // half cannot pass vacuously); the negative half is that installing
-// WithCarrierAudioChan costs WithServerEventChan none of its events
+// WithCarrierAudioChanFor costs WithServerEventChanFor none of its events
 func TestCarrierAudioChan_MediaDoesNotComeFromTheServerEventStream(t *testing.T) {
 	const deltas = 6
 
@@ -729,8 +729,8 @@ func TestCarrierAudioChan_MediaDoesNotComeFromTheServerEventStream(t *testing.T)
 
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
-		WithCarrierAudioChan(audio),
-		WithServerEventChan(events),
+		withCarrierAudioChan(audio),
+		withServerEventChan(events),
 	))
 	waitBackendReady(t, be, h)
 	wire := h.captureCarrierWire(t)

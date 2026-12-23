@@ -278,7 +278,7 @@ func (t *markTracker) await(name string) <-chan struct{} {
 // The report is what tells echo and expire that the mark they just finished was
 // the ENGINE'S own — written by playFarewell, never requested by the consumer —
 // so its resolution is not delivered on echoCh. Without that, a call supplying
-// both WithMarkEchoChan and WithFarewellAudio would hand the consumer an echo
+// both WithMarkEchoChanFor and WithFarewellAudio would hand the consumer an echo
 // (or a TimedOut record) for a mark name it never wrote, which is exactly the
 // unmatchable record markTracker's own doc says a consumer must not get.
 //

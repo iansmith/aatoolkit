@@ -16,7 +16,7 @@ import (
 //
 // Per turn rather than per call, because two turns' marks can be in flight at
 // once and the wire carries nothing but the name: one name for both would
-// collapse them, which is the re-arm WithMarkRequestChan warns a consumer
+// collapse them, which is the re-arm WithMarkRequestChanFor warns a consumer
 // about. The stream SID is there for the reason realtimeFarewellMarkPrefix
 // gives — a consumer's own marks travel the same wire, and this is the one
 // string on the call a consumer's mark name cannot accidentally be.

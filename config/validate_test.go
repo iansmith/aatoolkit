@@ -5,11 +5,11 @@ import "testing"
 func validServer(overrides func(*Server)) Server {
 	s := Server{
 		Name:    "test-server",
-		Type:    TypeMLX,
+		Type:    TypeExec,
+		Command: "run-me",
 		Enabled: true,
 		Host:    "127.0.0.1",
 		Port:    9000,
-		Model:   "some-model",
 		Health:  Health{Path: "/v1/models"},
 	}
 	if overrides != nil {
@@ -83,42 +83,35 @@ func TestValidate_RequiredFieldsPerType(t *testing.T) {
 		name string
 		s    Server
 	}{
-		{"mlx missing model", validServer(func(s *Server) { s.Model = "" })},
 		{"python missing venv", validServer(func(s *Server) {
 			s.Type = TypePython
-			s.Model = ""
 			s.Entry = "entry"
 			s.Packages = []string{"pkg"}
 		})},
 		{"python missing entry", validServer(func(s *Server) {
 			s.Type = TypePython
-			s.Model = ""
 			s.Venv = ".venv"
 			s.Packages = []string{"pkg"}
 		})},
 		{"python missing packages", validServer(func(s *Server) {
 			s.Type = TypePython
-			s.Model = ""
 			s.Venv = ".venv"
 			s.Entry = "entry"
 		})},
 		{"source missing build", validServer(func(s *Server) {
 			s.Type = TypeSource
-			s.Model = ""
 			s.Binary = "build/bin"
 		})},
 		{"source missing binary", validServer(func(s *Server) {
 			s.Type = TypeSource
-			s.Model = ""
 			s.Build = "go build"
 		})},
 		{"exec missing command", validServer(func(s *Server) {
 			s.Type = TypeExec
-			s.Model = ""
+			s.Command = ""
 		})},
 		{"unknown type", validServer(func(s *Server) {
 			s.Type = ServerType("bogus")
-			s.Model = ""
 		})},
 	}
 	for _, c := range cases {
@@ -174,7 +167,6 @@ func TestValidate_HealthPortDefaultsToServerPort(t *testing.T) {
 func TestValidate_HealthPortInListensSet(t *testing.T) {
 	s := validServer(func(s *Server) {
 		s.Type = TypeExec
-		s.Model = ""
 		s.Command = "caddy"
 		s.Port = 0
 		s.Listens = []int{80, 443, 2019}
@@ -203,7 +195,6 @@ func TestValidate_EmptyServerNameRejected(t *testing.T) {
 func TestValidate_SourceDirRequiresGoBuildCommand(t *testing.T) {
 	s := validServer(func(s *Server) {
 		s.Type = TypeSource
-		s.Model = ""
 		s.Build = "make build"
 		s.Binary = "build/bin"
 		s.Dir = "~/other-project"
@@ -217,7 +208,6 @@ func TestValidate_SourceDirRequiresGoBuildCommand(t *testing.T) {
 func TestValidate_SourceDirWithGoBuildCommandPasses(t *testing.T) {
 	s := validServer(func(s *Server) {
 		s.Type = TypeSource
-		s.Model = ""
 		s.Build = "go build -o build/bin ."
 		s.Binary = "build/bin"
 		s.Dir = "~/other-project"

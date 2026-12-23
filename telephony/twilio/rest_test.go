@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -303,43 +301,18 @@ func TestRESTClient_SendSMS_UnparseableSuccessBodyIsNotASendFailure(t *testing.T
 	}
 }
 
-func TestRESTClient_Do(t *testing.T) {
-	var method, path, contentType, body, user, pass string
+func TestSendSMS_BaseURLWithATrailingSlash(t *testing.T) {
+	var path string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		method, path, body = r.Method, r.URL.EscapedPath(), string(b)
-		contentType = r.Header.Get("Content-Type")
-		user, pass, _ = r.BasicAuth()
-		w.WriteHeader(http.StatusTeapot)
+		path = r.URL.Path
+		w.WriteHeader(http.StatusCreated)
 	}))
 	defer srv.Close()
-	c := testClient(srv.URL + "/")
-
-	resp, err := c.Do(context.Background(), http.MethodPost, "Calls/CA%2F1.json", url.Values{"TimeLimit": {"60"}})
-	if err != nil {
-		t.Fatalf("Do: %v", err)
+	client := testClient(srv.URL + "/")
+	if _, err := client.SendSMS(context.Background(), testSMS()); err != nil {
+		t.Fatal(err)
 	}
-	resp.Body.Close()
-	// The status is the caller's to judge.
-	if resp.StatusCode != http.StatusTeapot {
-		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusTeapot)
-	}
-	if method != http.MethodPost || path != "/2010-04-01/Accounts/AC123/Calls/CA%2F1.json" {
-		t.Errorf("request = %s %s", method, path)
-	}
-	if user != "SK1" || pass != "sekret" {
-		t.Errorf("basic auth = %q:%q", user, pass)
-	}
-	if contentType != "application/x-www-form-urlencoded" || body != "TimeLimit=60" {
-		t.Errorf("content type %q, body %q", contentType, body)
-	}
-
-	resp, err = c.Do(context.Background(), http.MethodGet, "Recordings/RE1.json", nil)
-	if err != nil {
-		t.Fatalf("Do with nil form: %v", err)
-	}
-	resp.Body.Close()
-	if method != http.MethodGet || contentType != "" || body != "" {
-		t.Errorf("nil form: method %s, content type %q, body %q", method, contentType, body)
+	if want := "/2010-04-01/Accounts/AC123/Messages.json"; path != want {
+		t.Errorf("path = %q, want %q", path, want)
 	}
 }

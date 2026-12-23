@@ -53,18 +53,6 @@ type Host interface {
 	// policy can call this every turn cheaply.
 	SystemPrompt() string
 
-	// Speak renders text to speech via the driver's TTS server and plays it,
-	// using the given voice (e.g. "M1") and speed (0.7..2.0). The policy decides
-	// whether to call it and with what settings; the driver owns synthesis and
-	// playback. Best-effort: errors are the driver's to report and must not
-	// break a turn.
-	Speak(text []byte, voice string, speed float64) error
-
-	// SpeakSync is like Speak but blocks until playback finishes, so callers can
-	// play several clips in sequence without overlap (e.g. the /voicetest voice
-	// comparison).
-	SpeakSync(text []byte, voice string, speed float64) error
-
 	// Remember appends a message (role "user" or "assistant") to the running
 	// conversation history the driver keeps, so later turns can refer back to
 	// earlier ones. This history is durable host state — it survives /reload.
@@ -83,12 +71,6 @@ type Host interface {
 	// roll back a user turn whose send failed, so history stays consistent (and
 	// an over-large context doesn't wedge every subsequent turn).
 	Forget()
-
-	// CancelQueued drops all clips waiting in the speech queue without rendering
-	// them. Any clip already being rendered plays to completion. Call alongside
-	// Forget() so orphaned TTS segments from a failed streaming turn don't play
-	// after the turn has been rolled back.
-	CancelQueued()
 
 	// LastAnswer returns the content of the most recent assistant message, or
 	// empty if there is none. Used by "/repeat" with no modifier.

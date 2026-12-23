@@ -13,7 +13,7 @@ import (
 )
 
 // TestCarrierAudioChan_AbsentOptionNeverLogsADrop closes a gap found by the
-// stage-9 mutation check against telephony/twilio/realtime.go (AATK-84):
+// stage-9 mutation check against telephony/twilio/realtime_sink.go (AATK-84):
 // deliverCarrierAudio's nil-channel guard —
 //
 //	if s.carrierAudioCh == nil {
@@ -22,7 +22,7 @@ import (
 //
 // — has nothing pinning it. Removing it leaves the suite green, because a
 // send on a nil channel inside a select with a default case is never ready,
-// so every Media/Clear call on a call with NO WithCarrierAudioChan option
+// so every Media/Clear call on a call with NO WithCarrierAudioChanFor option
 // would silently fall into the default branch: incrementing
 // carrierAudioDropped and, at realtime.LogDrop's bounded rate, logging
 // "carrier audio dropped, consumer is behind" — even though no consumer ever
@@ -45,7 +45,7 @@ func TestCarrierAudioChan_AbsentOptionNeverLogsADrop(t *testing.T) {
 	}()
 
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url())) // no WithCarrierAudioChan
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url())) // no WithCarrierAudioChanFor
 	waitBackendReady(t, be, h)
 	seen := h.countMediaFrames(t)
 
@@ -58,7 +58,7 @@ func TestCarrierAudioChan_AbsentOptionNeverLogsADrop(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	if bytes.Contains(buf.Bytes(), []byte("carrier audio dropped")) {
-		t.Fatalf("no WithCarrierAudioChan option must never log a carrier-audio drop; log output: %q", buf.String())
+		t.Fatalf("no WithCarrierAudioChanFor option must never log a carrier-audio drop; log output: %q", buf.String())
 	}
 }
 
@@ -75,7 +75,7 @@ func (f *failingWSWriter) Write(context.Context, websocket.MessageType, []byte) 
 }
 
 // TestCarrierMediaSink_WriteFailureNeverDeliversCarrierAudio closes the M6
-// gap found by the stage-9 mutation check against telephony/twilio/realtime.go
+// gap found by the stage-9 mutation check against telephony/twilio/realtime_sink.go
 // (AATK-84): carrierMediaSink.Media and .Clear call deliverCarrierAudio only
 // AFTER a successful conn.Write. Mutating them to deliver the record
 // unconditionally — regardless of the write error — left the entire suite
@@ -168,7 +168,7 @@ func TestCarrierAudioChan_NoGoroutineOutlivesACallLeftUndrained(t *testing.T) {
 			var ch chan CarrierAudio
 			if withConsumer {
 				ch = make(chan CarrierAudio, 1)
-				opts = append(opts, WithCarrierAudioChan(ch))
+				opts = append(opts, withCarrierAudioChan(ch))
 			}
 			h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), opts...))
 			waitBackendReady(t, be, h)

@@ -103,7 +103,7 @@ func TestClientEventChan_SendThatNeverCompletesEndsCallOnItsBound(t *testing.T) 
 
 	ch := make(chan json.RawMessage, 1)
 	be := newFakeRealtimeBackend(t)
-	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), WithClientEventChan(ch)))
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(), withClientEventChan(ch)))
 	waitBackendReady(t, be, h)
 
 	stall.Store(true)

@@ -53,20 +53,7 @@ func TestBridgeEvents_ReceivesModelledEventsToo(t *testing.T) {
 	b := NewBridge(c, &recordingSink{})
 	go func() { _ = b.Run(ctx) }()
 
-	// Existing destination, unchanged.
-	select {
-	case tr, ok := <-b.Transcripts():
-		if !ok {
-			t.Fatal("transcript channel closed before delivering the modelled event")
-		}
-		if tr.Text != "hello" {
-			t.Fatalf("transcript = %q, want %q", tr.Text, "hello")
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the modelled event never reached Transcripts()")
-	}
-
-	// And the new channel, for EVERY modelled type — behavior 2 says Events()
+	// EVERY modelled type — behavior 2 says Events()
 	// is fed for every event Run reads. Dial consumes session.created before
 	// returning, so these four are the first four events Run observes.
 	want := []string{
@@ -75,7 +62,7 @@ func TestBridgeEvents_ReceivesModelledEventsToo(t *testing.T) {
 		EventTranscriptDelta,
 		EventTranscriptDone,
 	}
-	var got []string
+	var got, texts []string
 	for len(got) < len(want) {
 		select {
 		case ev, ok := <-b.Events():
@@ -83,6 +70,9 @@ func TestBridgeEvents_ReceivesModelledEventsToo(t *testing.T) {
 				t.Fatalf("Events() closed after %d of %d modelled events (%v)", len(got), len(want), got)
 			}
 			got = append(got, ev.Type)
+			if ev.Transcript != "" {
+				texts = append(texts, ev.Transcript)
+			}
 		case <-time.After(3 * time.Second):
 			t.Fatalf("a MODELLED event never reached Events(): got %v, want %v. Behavior 2 "+
 				"feeds Events() for EVERY event Run reads, not only the ones its switch "+
@@ -93,6 +83,9 @@ func TestBridgeEvents_ReceivesModelledEventsToo(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("Events() delivered %v, want %v", got, want)
 		}
+	}
+	if len(texts) != 2 || texts[0] != "hello" || texts[1] != "hello there" {
+		t.Fatalf("transcript events must carry their text, got %q", texts)
 	}
 }
 
@@ -147,11 +140,9 @@ func TestClientRead_RawIsByteIdenticalToWireFrame(t *testing.T) {
 // TestBridgeEvents_PreservesArrivalOrder closes the round-2 major one layer
 // below TestServerEventChan_PreservesArrivalOrder.
 //
-// Transcripts() is documented to yield "transcription results in arrival
-// order". Events() carries the same expectation and had none of the same
-// enforcement: a publish path that dispatched every other event from a
-// short-lived goroutine reordered consecutive events and was accepted by every
-// other test in the suite.
+// Events() is documented to publish in arrival order: a publish path that
+// dispatched every other event from a short-lived goroutine reordered
+// consecutive events and was accepted by every other test in the suite.
 func TestBridgeEvents_PreservesArrivalOrder(t *testing.T) {
 	ids := []string{"first", "second", "third"}
 
@@ -211,8 +202,8 @@ func TestBridgeEvents_PreservesArrivalOrder(t *testing.T) {
 // ticket's own "no engine goroutine outlives a call" item unguarded against
 // the one bug most likely to break it.
 //
-// Transcripts() has had this guarantee since before the ticket ("The channel
-// is closed when Run returns"); Events() now states it and this enforces it.
+// Events() states that the channel is closed when Run returns, and this
+// enforces it.
 func TestBridgeEvents_ClosedWhenRunReturns(t *testing.T) {
 	be := newFakeBackend(t)
 	be.toSend = []any{ServerEvent{Type: EventSpeechStopped}}

@@ -8,11 +8,11 @@ health_timeout = "2s"
 
 [[server]]
 name  = "chat-llm"
-type  = "mlx"
+type  = "exec"
 enabled = true
 host  = "127.0.0.1"
 port  = 1235
-model = "mlx-community/gemma-4-31b-it-8bit"
+command = "model-server"
 health = { path = "/v1/models" }
 ready_timeout = "90s"
 

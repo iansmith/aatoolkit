@@ -10,9 +10,9 @@ import (
 
 // Tests for AATK-85 ("Declare tools in the realtime handshake and route
 // function calls both directions") at the twilio wiring layer: WithTools
-// (telephony/twilio/realtime.go) and the round trip a declared tool call
-// takes through the existing WithServerEventChan (AATK-81) and
-// WithClientEventChan (AATK-82) machinery — both merged before this ticket
+// (telephony/twilio/realtime_options.go) and the round trip a declared tool call
+// takes through the existing WithServerEventChanFor (AATK-81) and
+// WithClientEventChanFor (AATK-82) machinery — both merged before this ticket
 // and reused here unmodified; see bridge.go's publishEvent-before-dispatch
 // ordering, which is why an unmodelled function-call event already reaches
 // Bridge.Events() today.
@@ -104,11 +104,11 @@ func toolOutputEvent(callID string) json.RawMessage {
 // the easy third and passing it alone would prove the least"): this asserts
 // the declared tools reach the handshake, THEN drives the backend to emit a
 // function-call event naming one of them, THEN returns that call's output
-// over WithClientEventChan, THEN asserts the backend received it verbatim,
+// over WithClientEventChanFor, THEN asserts the backend received it verbatim,
 // THEN asserts the call is still running (media still flows) rather than
 // having ended as a side effect of any of the above.
 //
-// The round-trip machinery itself (WithServerEventChan, WithClientEventChan)
+// The round-trip machinery itself (WithServerEventChanFor, WithClientEventChanFor)
 // is AATK-81/AATK-82's, already merged and unmodified by this ticket — see
 // the file comment. What is new, and what this test is red for today, is
 // that no declared tools ever reach the handshake: WithTools exists but is
@@ -123,8 +123,8 @@ func TestRealtime_ToolCallRoundTripCompletesOnOneCall(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
 		WithTools(json.RawMessage(toolsDeclaredRaw)),
-		WithServerEventChan(serverCh),
-		WithClientEventChan(clientCh),
+		withServerEventChan(serverCh),
+		withClientEventChan(clientCh),
 	))
 	waitBackendReady(t, be, h)
 
@@ -136,7 +136,7 @@ func TestRealtime_ToolCallRoundTripCompletesOnOneCall(t *testing.T) {
 	}
 
 	// 2. call: the backend emits a function-call event naming callID, and
-	// the consumer observes it via WithServerEventChan.
+	// the consumer observes it via WithServerEventChanFor.
 	be.emitOnce(t, toolCallEvent(callID))
 
 	var gotCallID string
@@ -160,7 +160,7 @@ func TestRealtime_ToolCallRoundTripCompletesOnOneCall(t *testing.T) {
 	}
 
 	// 3. return: the consumer answers the call it just observed, over
-	// WithClientEventChan, and the backend must receive it byte-for-byte.
+	// WithClientEventChanFor, and the backend must receive it byte-for-byte.
 	output := toolOutputEvent(gotCallID)
 	clientCh <- output
 
