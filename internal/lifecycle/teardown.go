@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"syscall"
 	"time"
 
@@ -244,6 +246,33 @@ func DeclaredPorts(s config.Server) []int {
 		}
 	}
 	return ports
+}
+
+// TeardownDetached stops a detached server by running its teardown command
+// (command + teardown_args), then waits up to grace for every declared port to
+// go free. A detached server's launched process has already exited, so there is
+// no process group to signal.
+func TeardownDetached(s config.Server, grace time.Duration) error {
+	dir, err := expandTilde(s.Dir)
+	if err != nil {
+		return fmt.Errorf("teardown %q: %w", s.Name, err)
+	}
+	cmd := exec.Command(s.Command, s.TeardownArgs...)
+	cmd.Dir = dir
+	cmd.Env = mergeEnv(os.Environ(), s.Env)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("teardown %q: %s %v: %w\n%s", s.Name, s.Command, s.TeardownArgs, err, out)
+	}
+
+	ports := DeclaredPorts(s)
+	deadline := time.Now().Add(grace)
+	for time.Now().Before(deadline) {
+		if portsFree(ports) {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("teardown %q: port(s) %v still listening after teardown command", s.Name, ports)
 }
 
 // TeardownAll tears down every entry in servers in reverse configured

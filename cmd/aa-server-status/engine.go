@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -1181,7 +1180,7 @@ func (e *RealEngine) downOne(name string) verbOutcome {
 	e.mu.Unlock()
 	if !isOurs {
 		if s.Detached {
-			if err := e.teardownDetached(s); err != nil {
+			if err := lifecycle.TeardownDetached(s, lifecycle.ResolveGracePeriod(s, e.config().Supervisor)); err != nil {
 				return verbOutcome{Name: name, Err: err}
 			}
 			return verbOutcome{Name: name}
@@ -1228,7 +1227,7 @@ func (e *RealEngine) teardownOne(s config.Server) error {
 		return nil
 	}
 	if s.Detached {
-		return e.teardownDetached(s)
+		return lifecycle.TeardownDetached(s, lifecycle.ResolveGracePeriod(s, e.config().Supervisor))
 	}
 	return e.teardownPID(s, pid)
 }
@@ -1243,47 +1242,6 @@ func (e *RealEngine) teardownPID(s config.Server, pid int32) error {
 	grace := lifecycle.ResolveGracePeriod(s, e.config().Supervisor)
 	_, err := lifecycle.Teardown(context.Background(), target, grace)
 	return err
-}
-
-// teardownDetached runs the server's teardown command (command + teardown_args)
-// and waits for the declared ports to be free. Used for detached servers like
-// docker compose, where the launched process has already exited and the
-// external service must be stopped by its own control command.
-func (e *RealEngine) teardownDetached(s config.Server) error {
-	cmd := exec.Command(s.Command, s.TeardownArgs...)
-	if s.Dir != "" {
-		cmd.Dir = s.Dir
-	}
-	cmd.Env = os.Environ()
-	for k, v := range s.Env {
-		cmd.Env = append(cmd.Env, k+"="+v)
-	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("teardown %q: %s %v: %w\n%s", s.Name, s.Command, s.TeardownArgs, err, out)
-	}
-
-	ports := lifecycle.DeclaredPorts(s)
-	grace := lifecycle.ResolveGracePeriod(s, e.config().Supervisor)
-	deadline := time.Now().Add(grace)
-	for time.Now().Before(deadline) {
-		holders, err := observe.SystemListenSet()
-		if err != nil {
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-		allFree := true
-		for _, port := range ports {
-			if _, held := holders[port]; held {
-				allFree = false
-				break
-			}
-		}
-		if allFree {
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return fmt.Errorf("teardown %q: port(s) %v still listening after teardown command", s.Name, ports)
 }
 
 // killForeignOrOwned tears down a stray by PID: if it's a PID we happen to

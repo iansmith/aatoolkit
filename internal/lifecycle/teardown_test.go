@@ -2,6 +2,8 @@ package lifecycle
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -494,5 +496,22 @@ func TestDeclaredPorts_PortAndListensDeduplicated(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("expected %v, got %v", want, got)
 		}
+	}
+}
+
+// A leading "~/" in dir means the home directory, as it does for Launch.
+func TestTeardownDetached_ExpandsTildeInDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.Mkdir(filepath.Join(home, "svc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := config.Server{Name: "svc", Command: "/bin/sh", TeardownArgs: []string{"-c", "touch torn-down"}, Dir: "~/svc"}
+
+	if err := TeardownDetached(s, time.Second); err != nil {
+		t.Fatalf("TeardownDetached: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "svc", "torn-down")); err != nil {
+		t.Errorf("teardown command did not run in ~/svc: %v", err)
 	}
 }
