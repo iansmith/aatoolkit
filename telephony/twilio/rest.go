@@ -24,8 +24,7 @@ const defaultBaseURL = "https://api.twilio.com"
 const maxResponseBody = 64 << 10
 
 // RESTClient sends outbound SMS via the Twilio Messages REST API, and reads and
-// deletes inbound media (FetchMedia, DeleteMedia); Do reaches the account's
-// other resources. Credentials are
+// deletes inbound media (FetchMedia, DeleteMedia). Credentials are
 // supplied by the caller — the client never reads TWILIO_* environment variables
 // itself; the consumer is responsible for sourcing its own credentials.
 type RESTClient struct {
@@ -81,34 +80,6 @@ type OutboundSMS struct {
 	MediaURL string
 }
 
-// Do sends one authenticated request to a resource of this account. path
-// follows /2010-04-01/Accounts/<AccountSID>/ and must already be escaped. A nil
-// form sends no body. The caller closes the response body and judges the status.
-func (c *RESTClient) Do(ctx context.Context, method, path string, form url.Values) (*http.Response, error) {
-	req, err := c.newRequest(ctx, method, path, form)
-	if err != nil {
-		return nil, err
-	}
-	return c.send(req)
-}
-
-// newRequest builds Do's request.
-func (c *RESTClient) newRequest(ctx context.Context, method, path string, form url.Values) (*http.Request, error) {
-	endpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/%s", c.baseURL(), c.AccountSID, path)
-	var body io.Reader
-	if form != nil {
-		body = strings.NewReader(form.Encode())
-	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
-	if err != nil {
-		return nil, err
-	}
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
-	return req, nil
-}
-
 // send adds the API key pair to req and sends it.
 func (c *RESTClient) send(req *http.Request) (*http.Response, error) {
 	req.SetBasicAuth(c.KeySID, c.KeySecret)
@@ -158,10 +129,12 @@ func (c *RESTClient) SendSMS(ctx context.Context, msg OutboundSMS) (messageSID s
 		form.Set("MediaUrl", msg.MediaURL)
 	}
 
-	req, err := c.newRequest(ctx, http.MethodPost, "Messages.json", form)
+	endpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/Messages.json", c.baseURL(), c.AccountSID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", fmt.Errorf("twilio: build request: %w", err)
 	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := c.send(req)
 	if err != nil {
 		return "", fmt.Errorf("twilio: send request failed: %w", err)
