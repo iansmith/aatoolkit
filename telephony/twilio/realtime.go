@@ -140,10 +140,8 @@ type realtimeConfig struct {
 	// reason — rather than voice's plain value.
 	sessionIDFor func(start Frame) string
 
-	transcriptChanFor func(start Frame) chan<- Transcript
-
-	// serverEventChanFor mirrors transcriptChanFor: resolved per call rather
-	// than stored as a plain channel, for the same reason.
+	// serverEventChanFor is resolved per call rather than stored as a plain
+	// channel, for the same reason as instructionsFor.
 	serverEventChanFor func(start Frame) chan<- ServerEvent
 
 	// clientEventChanFor mirrors serverEventChanFor, direction reversed: the
@@ -219,9 +217,8 @@ type FillerConfig struct {
 }
 
 // CarrierAudio is one record of what the engine sent to the carrier —
-// mirrors Transcript's shape (telephony/realtime/bridge.go): a payload field
-// plus a bool per record kind, rather than a struct-per-kind or a separate
-// enum. AATK-84 named two kinds; AATK-108 and AATK-128 added one each, in the
+// a payload field plus a bool per record kind, rather than a struct-per-kind
+// or a separate enum. AATK-84 named two kinds; AATK-108 and AATK-128 added one each, in the
 // same shape and for the reasons the paragraphs below give.
 //
 // Clear == true means this record is a barge-in signal (carrierMediaSink.Clear)
@@ -251,27 +248,12 @@ type CarrierAudio struct {
 	Farewell bool
 }
 
-// Transcript is one transcription result from the backend, re-exported so a
-// consumer does not have to import telephony/realtime to name the type its
-// channel carries.
-type Transcript = realtime.Transcript
-
 // ServerEvent is one backend server event, re-exported so a consumer does not
-// have to import telephony/realtime to name the type its channel carries. It
-// mirrors Transcript's re-export.
+// have to import telephony/realtime to name the type its channel carries.
 type ServerEvent = realtime.ServerEvent
 
-// transcriptChan resolves the destination for one call, or nil when the
-// consumer asked for none.
-func (c realtimeConfig) transcriptChan(start Frame) chan<- Transcript {
-	if c.transcriptChanFor == nil {
-		return nil
-	}
-	return c.transcriptChanFor(start)
-}
-
 // serverEventChan resolves the destination for one call, or nil when the
-// consumer asked for none. Mirrors transcriptChan.
+// consumer asked for none.
 func (c realtimeConfig) serverEventChan(start Frame) chan<- ServerEvent {
 	if c.serverEventChanFor == nil {
 		return nil
@@ -517,55 +499,9 @@ func WithSessionID(id string) RealtimeOption {
 	return func(c *realtimeConfig) { c.sessionIDFor = func(Frame) string { return id } }
 }
 
-// WithTranscriptChan delivers each transcript the backend produces, partial and
-// final alike, to ch. Without it the engine drains transcripts and discards
-// them, which is what it did before this existed.
-//
-// The consumer owns ch: its buffer, its reader, and its lifetime. The engine
-// NEVER closes it, so it may be reused across calls and a reader is never
-// handed a spurious zero value.
-//
-// Delivery is non-blocking. When ch is full the transcript is DROPPED. Every
-// drop is counted and the count is logged at the bounded rate realtime.LogDrop
-// defines — the first drop of a call and periodically after it, each line
-// carrying the running total. That is deliberate rather than a limitation:
-// Bridge.publish
-// parks the backend read loop when nobody reads, and that loop also drives audio
-// to the carrier, so waiting on a slow consumer would break the call. A late
-// transcript is worth less than unbroken audio.
-//
-// The engine runs no consumer code, which is the point of the shape. Every
-// goroutine it creates blocks only on things it owns — a channel it closes, a
-// context it cancels, a select with a default — so a consumer that never reads
-// costs nothing once the call ends.
-//
-// ONE ch SERVES ONE CALL AT A TIME. Options built once are reused for every
-// call their handler serves; two calls running concurrently through the same
-// ch interleave their transcripts on it, and Transcript carries no call
-// identity, so the consumer cannot tell which call produced which. For calls
-// that can overlap, use WithTranscriptChanFor and give each call its own
-// channel.
-func WithTranscriptChan(ch chan<- Transcript) RealtimeOption {
-	return WithTranscriptChanFor(func(Frame) chan<- Transcript { return ch })
-}
-
-// WithTranscriptChanFor resolves the destination when the call arrives, from the
-// start frame — so a consumer can route calls to different channels.
-//
-// Prefer this over WithTranscriptChan wherever one channel will not do. Where
-// a handler binds its options once and reuses them for every call it serves,
-// passing a function is what makes the choice per-call rather than
-// per-process. Mirrors WithInstructionsFor.
-//
-// A nil function, or one returning nil, means no consumer: the engine drains and
-// discards, exactly as with no option at all.
-func WithTranscriptChanFor(fn func(start Frame) chan<- Transcript) RealtimeOption {
-	return func(c *realtimeConfig) { c.transcriptChanFor = fn }
-}
-
 // WithServerEventChanFor delivers every backend server event to the channel
 // fn returns for the call (ch, below) — including event types this engine
-// does not model into a transcript or a media/clear call, carried with Raw
+// does not act on, transcripts among them, carried with Raw
 // set to the whole frame as it arrived. Without it those events are observed
 // only by Bridge.Activity and otherwise dropped, which is what happens before
 // this existed.
@@ -575,14 +511,11 @@ func WithTranscriptChanFor(fn func(start Frame) chan<- Transcript) RealtimeOptio
 // handed a spurious zero value.
 //
 // Delivery is non-blocking. When ch is full the event is DROPPED, counted, and
-// the count logged at realtime.LogDrop's bounded rate as above — but not for
-// WithTranscriptChan's reason, and the difference is
-// worth stating. That one drops because Bridge.publish parks the backend read
-// loop when nobody reads, and that loop also drives carrier audio.
-// Bridge.publishEvent already drops rather than parking, so a blocking send
-// here could not stall that loop; what it would do instead is stop draining
-// Bridge.Events() and leave this engine goroutine parked past the end of the
-// call — a bounded loss turned into a total one, plus a leak.
+// the count logged at realtime.LogDrop's bounded rate. A blocking send here
+// could not stall the backend read loop, because Bridge.Events never waits on
+// its reader; what it would do is stop draining Events() and leave this engine
+// goroutine parked past the end of the call — a bounded loss turned into a
+// total one, plus a leak.
 //
 // fn is called with the call's start frame when the call arrives, so a consumer
 // can give each call its own channel. A nil function, or one returning nil,
@@ -939,8 +872,8 @@ func HandleStreamRealtime(ctx context.Context, conn *websocket.Conn, start Frame
 	// carrierAudioChan is resolved ONCE, here, before bridge.Run is spawned —
 	// not inside carrierMediaSink.Media/Clear. Those are called once per 20 ms
 	// audio frame from bridge.Run's own read-loop goroutine, and re-invoking
-	// consumer code there on every frame is exactly the hazard this file's
-	// drain-ordering comment above warns about for clientEventChan.
+	// consumer code there on every frame would let it stall the loop that
+	// drives audio.
 	//
 	// Both mark channels are resolved here too, earlier than clientEventChan
 	// and voiceUpdateChan below, and for a reason of construction rather than
@@ -1018,28 +951,10 @@ func HandleStreamRealtime(ctx context.Context, conn *websocket.Conn, start Frame
 	backendDone := make(chan error, 1)
 	go func() { backendDone <- bridge.Run(runCtx) }()
 
-	// Drain transcripts FIRST, ahead of the server-event drain, so a full
-	// channel can never wedge the read loop. The channel closes when Run
-	// returns, which ends this goroutine.
+	// The destination is resolved by consumer code on this goroutine while Run
+	// is already reading, so a slow resolver costs events, which Bridge drops,
+	// and never audio.
 	//
-	// The order is load-bearing, and the axis is what each source does when its
-	// buffer fills — not how fast it fills. Both destinations are resolved by
-	// consumer code on this goroutine (WithTranscriptChanFor and
-	// WithServerEventChanFor exist to let a consumer route per call) and a go
-	// statement evaluates its arguments before it spawns, so whichever is
-	// resolved first delays the drain spawned after it by however long that
-	// consumer takes. Bridge.publish PARKS Run's read loop once its 16-slot
-	// buffer fills, and that loop is also what drives the MediaSink: a
-	// transcript drain that starts late costs the caller AUDIO, for the rest of
-	// the call. Bridge.publishEvent drops instead of parking, so an events drain
-	// that starts late costs EVENTS and nothing else. Events fill their buffer
-	// far faster — one audio delta per 20 ms frame, so roughly 320 ms — but
-	// losing events is the cheaper outcome, and it is the one this order picks
-	// to risk. Measured, with a serverEventChanFor that sleeps 3 s: resolved
-	// first, no media frame reaches the carrier for 3 s; resolved second, audio
-	// flows immediately and events drop instead.
-	go deliver(bridge.Transcripts(), cfg.transcriptChan(start), "transcript", nil)
-
 	// The filler's arming half rides this drain: the events that arm it reach
 	// this package nowhere else. See filler's type comment for why arming and
 	// stopping are driven from two different places. The caller-silence
@@ -1053,18 +968,15 @@ func HandleStreamRealtime(ctx context.Context, conn *websocket.Conn, start Frame
 	carrierDone := make(chan error, 1)
 	go func() { carrierDone <- pumpCarrierToBridge(ctx, conn, bridge, marks, cfg.inboundAudioChan(start)) }()
 
-	// Resolved once, before the loop, mirroring how transcriptChan/
-	// serverEventChan are resolved once via cfg.transcriptChan(start) /
-	// cfg.serverEventChan(start) above rather than per-iteration. nil (no
+	// Resolved once, before the loop, as cfg.serverEventChan(start) is above,
+	// rather than per-iteration. nil (no
 	// option, or the resolver returned nil) means the select case below
 	// simply never fires — a nil channel blocks forever in a select, which is
 	// exactly "never blocks waiting, survives never being written to".
 	//
 	// It resolves BEFORE the idle guard is armed, and that order is
-	// load-bearing for the same reason the drain order above is: this line
-	// runs CONSUMER code on this goroutine, and a consumer resolver is free to
-	// be slow (the transcript/server-event resolvers are measured at 3 s in
-	// the comment above). Armed first, the guard would spend its whole first
+	// load-bearing: this line runs CONSUMER code on this goroutine, and a
+	// consumer resolver is free to be slow. Armed first, the guard would spend its whole first
 	// window inside the resolver and fire the instant the loop is entered — on
 	// a backend that had been streaming the entire time. Measured, with a
 	// 500 ms idle timeout and a resolver sleeping 1.2 s: 6 of 10 calls ended
@@ -1325,7 +1237,7 @@ func boundedWrite(ctx context.Context, write func(context.Context) error) error 
 // returning the channel HandleStreamRealtime's loop should keep selecting on
 // next (nil once the consumer has closed it) and any error that should end
 // the call. Extracted from the select loop itself, mirroring deliver's role
-// for the transcript/server-event drains above — a named unit for one
+// for the server-event drain above — a named unit for one
 // select case's branching, not the whole loop's.
 //
 // Deliberately does NOT call idle.reset(): a consumer event is not backend
@@ -1469,8 +1381,8 @@ func (g *idleGuard) stop() {
 // between the two hand-copies this replaces, so a fix to either now lands
 // once (CLAUDE.md #4/#5 — dedupe, one definition per value).
 //
-// The what parameter names the payload in the drop log ("transcript", "server
-// event", "carrier audio").
+// The what parameter names the payload in the drop log ("server event",
+// "carrier audio").
 func sendOrDrop[T any](out chan<- T, v T, dropped *int, what string) {
 	select {
 	case out <- v:
@@ -1489,15 +1401,11 @@ func sendOrDrop[T any](out chan<- T, v T, dropped *int, what string) {
 
 // deliver drains src, forwarding each value to out if a consumer asked for
 // one. It never blocks and it never runs consumer code, which is the whole
-// design. One function serves both consumer-facing channels on this path —
-// transcripts and server events — because the discipline is the same one, and
-// two copies of it would be two places for a fix to have to land.
+// design.
 //
 // src is fed from Bridge.Run's read loop, which also drives audio to the
-// carrier. The two sources differ in what they do when nobody reads: publish
-// parks for transcripts, publishEvent drops for events. Either way this drain
-// must never add a second place to block, hence the non-blocking send and the
-// drop.
+// carrier and drops rather than waits when src is full. This drain must not
+// add a place to block either, hence the non-blocking send and the drop.
 //
 // The goroutine running this blocks only on src, which Run closes, and on a
 // select that always has a default. It therefore exits on every call ending, no

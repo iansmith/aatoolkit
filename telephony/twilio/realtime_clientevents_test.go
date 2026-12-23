@@ -26,7 +26,7 @@ import (
 // without this package modelling any of it, EXCEPT session.update, which
 // AATK-93 refuses outright (see the AATK-93 section below).
 //
-// The arrows reverse relative to WithTranscriptChan and WithServerEventChanFor:
+// The arrows reverse relative to WithServerEventChanFor:
 // there the engine writes and the consumer reads; here the consumer writes
 // and the engine reads. AATK-79's rule still applies in mirror image: the
 // engine must never run consumer code on a goroutine it owns, and a new
@@ -179,8 +179,7 @@ func TestClientEventChanFor_VariesPerCallThroughOneHandler(t *testing.T) {
 // --- the engine never closes the consumer's channel ----------------------
 
 // TestClientEventChan_EngineNeverClosesTheConsumersChannel mirrors
-// TestServerEventChan_EngineNeverClosesTheConsumersChannel and
-// TestTranscriptChan_EngineNeverClosesTheConsumersChannel: a channel reused
+// TestServerEventChan_EngineNeverClosesTheConsumersChannel: a channel reused
 // across two calls must still be open, and receiving from it, after both.
 // The positive delivery check on each call is what actually exercises this
 // ticket's wiring — a negative-only "still open" check would pass against an
@@ -308,7 +307,6 @@ func TestClientEventChan_ClosedChannelDoesNotBusyLoop(t *testing.T) {
 // --- no goroutine leak -------------------------------------------------
 
 // TestClientEventChan_NoEngineGoroutineOutlivesTheCall mirrors
-// TestTranscriptChan_NoEngineGoroutineOutlivesTheCall and
 // TestServerEventChan_NoGoroutineOutlivesCallAndEventsActuallyFlow: measured
 // differentially, since each call leaves fixed overhead behind. The ticket's
 // own DoD item: "No engine goroutine outlives a call whose consumer never

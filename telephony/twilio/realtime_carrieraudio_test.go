@@ -201,7 +201,7 @@ func TestCarrierAudioChan_ConsumerReceivesClearRecord(t *testing.T) {
 // --- behavior 3: the engine never closes the consumer's channel ------------
 
 // TestCarrierAudioChan_EngineNeverClosesTheConsumersChannel mirrors
-// TestTranscriptChan_EngineNeverClosesTheConsumersChannel and
+// TestServerEventChan_EngineNeverClosesTheConsumersChannel and
 // TestClientEventChan_EngineNeverClosesTheConsumersChannel: a channel reused
 // across two calls must still be open, and receiving from it, after both.
 // The positive delivery check on each call is what actually exercises this
@@ -242,7 +242,7 @@ func TestCarrierAudioChan_EngineNeverClosesTheConsumersChannel(t *testing.T) {
 
 // TestCarrierAudioChan_ConsumerThatNeverReadsDoesNotStallAudio pins the DoD
 // item "A consumer that never reads does not delay carrier audio." Mirrors
-// TestTranscriptChan_ConsumerThatNeverReadsDoesNotStallAudio: a tiny,
+// TestServerEventChan_ConsumerThatNeverReadsDoesNotStallAudio: a tiny,
 // undrained consumer channel must not slow the carrier-facing writes that
 // share the same backend read loop.
 //
@@ -284,8 +284,8 @@ func TestCarrierAudioChan_ConsumerThatNeverReadsDoesNotStallAudio(t *testing.T) 
 // that stalled the backend read loop would starve the activity signal
 // bridge.Activity() feeds and end the call reporting "idle timeout" —
 // blaming the backend for a consumer's fault, the same interaction
-// TestTranscriptChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer guards for
-// transcripts.
+// TestServerEventChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer guards for
+// server events.
 //
 // non-interference — paired: first proves the channel is
 // genuinely wired (one record must actually reach it) before checking that
@@ -333,7 +333,7 @@ func TestCarrierAudioChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer(t *testi
 // TestCarrierAudioChan_NoEngineGoroutineOutlivesTheCall pins the DoD item
 // "No engine goroutine outlives a call whose consumer never reads.
 // Differential measurement, as AATK-79, and mutation-checked." Mirrors
-// TestTranscriptChan_NoEngineGoroutineOutlivesTheCall and
+// TestServerEventChan_NoGoroutineOutlivesCallAndEventsActuallyFlow and
 // TestClientEventChan_NoEngineGoroutineOutlivesTheCall: measured
 // differentially, since each call leaves fixed overhead behind (the
 // httptest server and carrier conn live until t.Cleanup), so an absolute

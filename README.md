@@ -48,7 +48,7 @@ The engine is a thin, careful relay between the phone carrier and the backend:
   `WithTools` the tool schemas (passed through byte-for-byte), and `WithSessionID` a
   session id the speech-to-speech server forwards on each LLM request as `X-Client-Session-Id`, so a proxy can
   tie requests to the call.
-- **Observe everything.** Channels for transcripts (`WithTranscriptChan`), every server event
+- **Observe everything.** Channels for every server event, transcripts included
   (`WithServerEventChanFor`), inbound caller audio, and every payload sent to the carrier.
 - **Steer mid-call.** Send your own client events (e.g. tool results) with
   `WithClientEventChanFor`, change the voice with `WithVoiceUpdateChan`, and use

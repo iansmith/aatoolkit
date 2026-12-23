@@ -19,9 +19,9 @@ import (
 //
 //   - Observable behavior 3 makes EVERY backend event reset the timer, not a
 //     named subset — including types Bridge.Run's switch does not model and
-//     drops into its default: branch. The bridge routes the four it does model
-//     through genuinely different side channels (MediaSink.Media,
-//     MediaSink.Clear, and bridge.Transcripts()), so a reset wired to one of
+//     drops into its default: branch. The bridge routes the ones it does model
+//     to the sink (MediaSink.Media and MediaSink.Clear), so a reset wired to
+//     one of
 //     them passes both frozen tests and still kills a live call.
 //   - Observable behavior 4 says carrier frames do NOT reset the timer. The
 //     carrier streams continuously — 20ms/frame, silence carried as 0xFF in the
@@ -130,7 +130,7 @@ func TestHandleStreamRealtime_IdleTimeoutDoesNotFireOnSpeechStartedOnly(t *testi
 
 // TestHandleStreamRealtime_IdleTimeoutDoesNotFireOnTranscriptEventsOnly covers
 // the transcript events under observable behavior 3. They do not touch the media
-// sink at all — they are published on bridge.Transcripts() — so this is the case
+// sink at all — they reach only bridge.Events() — so this is the case
 // an implementation that hooks only the sink cannot see.
 func TestHandleStreamRealtime_IdleTimeoutDoesNotFireOnTranscriptEventsOnly(t *testing.T) {
 	be := newFakeRealtimeBackend(t)
@@ -173,7 +173,7 @@ func TestHandleStreamRealtime_IdleTimeoutFiresDespiteCarrierMediaWhenBackendIsSi
 // TestHandleStreamRealtime_IdleTimeoutDoesNotFireOnUnmodelledBackendEventOnly is
 // behavior 3's discriminating case. input_audio_buffer.speech_stopped is declared
 // in telephony/realtime's event list but Bridge.Run never cases it — it falls into
-// the default: branch and reaches no sink and no transcript channel. A backend
+// the default: branch and reaches no sink. A backend
 // emitting only that is nonetheless alive and talking, so the timer must not fire.
 //
 // This fails against any implementation that resets by casing the four modelled

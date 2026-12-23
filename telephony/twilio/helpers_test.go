@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -69,4 +70,45 @@ func withSessionIDFor(fn func(start Frame) string) RealtimeOption {
 
 func withVoiceUpdateChanFor(fn func(start Frame) <-chan string) RealtimeOption {
 	return func(c *realtimeConfig) { c.voiceUpdateChanFor = fn }
+}
+
+// testChanBuffer is the buffer the tests give their own channels. The engine has
+// no buffer of its own any more — the consumer owns the channel and its depth.
+const testChanBuffer = 8
+
+// emitTranscript pushes one transcription event from the backend.
+func emitTranscript(t *testing.T, be *fakeRealtimeBackend, text string, final bool) {
+	t.Helper()
+	typ := "conversation.item.input_audio_transcription.delta"
+	if final {
+		typ = "conversation.item.input_audio_transcription.completed"
+	}
+	be.emitOnce(t, map[string]string{"type": typ, "transcript": text})
+}
+
+// conditionNeverHeld is waitFor's failure text: the original sentence, then
+// each error t's harness handler has returned, so a call that already ended
+// names why.
+func conditionNeverHeld(t *testing.T) string {
+	msg := "condition never held within the deadline"
+	for _, err := range harnessHandlerErrs(t) {
+		msg += "; stream handler returned: " + err.Error()
+	}
+	return msg
+}
+
+// waitFor polls cond until it holds or the deadline passes.
+func waitFor(t *testing.T, d time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.After(d)
+	for {
+		if cond() {
+			return
+		}
+		select {
+		case <-deadline:
+			t.Fatal(conditionNeverHeld(t))
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }

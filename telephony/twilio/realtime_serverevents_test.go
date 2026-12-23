@@ -12,11 +12,10 @@ import (
 // Server-event-channel tests for the realtime path (AATK-81, "Surface
 // unmodelled backend events to the consumer").
 //
-// Bridge.Run's switch only routes four event types anywhere a consumer can
-// see (Media, Clear, Transcripts); everything else — EventSpeechStopped is
+// Bridge.Run's switch routes only audio and speech starts anywhere (Media,
+// Clear); everything else — EventSpeechStopped is
 // the ticket's own example — fell into default: and vanished. WithServerEventChanFor
-// / WithServerEventChanFor mirror WithTranscriptChan / WithTranscriptChanFor
-// exactly, for the same two reasons those exist:
+// is shaped by two constraints:
 //
 //   - a consumer handed a raw channel could stall the read loop that also
 //     drives carrier audio, so delivery is non-blocking with drops logged;
@@ -69,9 +68,7 @@ func TestServerEventChan_UnmodelledEventReachesConsumerWithRaw(t *testing.T) {
 	assertServerEventItemID(t, ch, "only-call")
 }
 
-// TestServerEventChan_ConsumerThatNeverReadsDoesNotStallAudio mirrors
-// TestTranscriptChan_ConsumerThatNeverReadsDoesNotStallAudio for the new
-// channel. It first proves the channel is genuinely wired — an inert option
+// TestServerEventChan_ConsumerThatNeverReadsDoesNotStallAudio first proves the channel is genuinely wired — an inert option
 // would let the audio check below pass for the wrong reason, since audio
 // delivery is untouched by this ticket regardless of whether the new channel
 // works — then floods it past its buffer without draining further and checks
@@ -105,8 +102,7 @@ func TestServerEventChan_ConsumerThatNeverReadsDoesNotStallAudio(t *testing.T) {
 	waitFor(t, 5*time.Second, func() bool { return seen() > 0 })
 }
 
-// TestServerEventChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer mirrors
-// TestTranscriptChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer. Bridge's
+// TestServerEventChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer: Bridge's
 // idle-timer activity signal already covers unmodelled events independently
 // of this channel (see TestHandleStreamRealtime_IdleTimeoutDoesNotFireOnUnmodelledBackendEventOnly),
 // so the "does not trip" half alone would hold even against an inert option —
@@ -137,8 +133,7 @@ func TestServerEventChan_ConsumerThatNeverReadsDoesNotTripTheIdleTimer(t *testin
 
 // TestServerEventChan_EngineNeverClosesTheConsumersChannel pins the DoD item
 // verbatim: "The engine never closes the consumer's channel — a test reuses
-// one channel across two calls and reads after both." Mirrors
-// TestTranscriptChan_EngineNeverClosesTheConsumersChannel.
+// one channel across two calls and reads after both."
 func TestServerEventChan_EngineNeverClosesTheConsumersChannel(t *testing.T) {
 	ch := make(chan ServerEvent, testChanBuffer)
 
@@ -162,11 +157,10 @@ func TestServerEventChan_EngineNeverClosesTheConsumersChannel(t *testing.T) {
 	}
 }
 
-// TestServerEventChan_NoGoroutineOutlivesCallAndEventsActuallyFlow copies the
-// differential structure of TestTranscriptChan_NoEngineGoroutineOutlivesTheCall
-// (realtime_transcripts_test.go): each call leaves fixed overhead behind, so a
-// leak is measured as growth relative to a run with no consumer, not as an
-// absolute count.
+// TestServerEventChan_NoGoroutineOutlivesCallAndEventsActuallyFlow measures
+// differentially: each call leaves fixed overhead behind (the httptest server
+// and carrier conn live until t.Cleanup), so a leak is growth relative to a run
+// with no consumer, not an absolute count.
 //
 // It also drains one event per call in the "with consumer" run before letting
 // the rest flood unread — otherwise an inert WithServerEventChanFor option would
@@ -327,4 +321,22 @@ func TestServerEventChanFor_VariesPerCallThroughOneHandler(t *testing.T) {
 		t.Fatalf("first call's channel received a second call's event: %+v", ev)
 	case <-time.After(200 * time.Millisecond):
 	}
+}
+
+// TestServerEventChan_TranscriptsWithNoConsumerDoNotStallAudio: with no
+// option supplied, a run of transcript events ahead of the audio costs it
+// nothing.
+func TestServerEventChan_TranscriptsWithNoConsumerDoNotStallAudio(t *testing.T) {
+	be := newFakeRealtimeBackend(t)
+	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url()))
+	waitBackendReady(t, be, h)
+	seen := h.countMediaFrames(t)
+
+	for i := 0; i < 50; i++ {
+		emitTranscript(t, be, "ignored", false)
+	}
+	be.emitOnce(t, map[string]string{"type": "response.output_audio.delta", "delta": carrierPayloadB64()})
+
+	waitFor(t, 5*time.Second, func() bool { return seen() > 0 })
+	assertStillRunning(t, h, "an absent consumer must leave the call exactly as it was")
 }

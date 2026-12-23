@@ -104,10 +104,8 @@ func TestBridgeEvents_ReceivesUnmodelledEventWithRaw(t *testing.T) {
 //	"Modelled events still reach their existing destinations unchanged;
 //	transcripts and audio are unaffected."
 //
-// It drains Events() concurrently — a consumer of the new channel is present
-// — while asserting the sink and Transcripts() still see exactly what they
-// saw before Events() existed. Passing here is the point: this must hold both
-// before and after the new channel is wired up.
+// It drains Events() concurrently — a consumer is present — while asserting
+// the sink still sees exactly what it saw before Events() existed.
 //
 // regression — guards: "Modelled events still reach their existing destinations unchanged; transcripts and audio are unaffected."
 func TestBridgeRun_ModelledEventsStillReachExistingDestinations(t *testing.T) {
@@ -131,32 +129,12 @@ func TestBridgeRun_ModelledEventsStillReachExistingDestinations(t *testing.T) {
 	b := NewBridge(c, sink)
 	go func() { _ = b.Run(ctx) }()
 
-	// A consumer of the new channel, present but not the thing under test here
-	// — draining it so it cannot be blamed if something downstream stalls.
+	// A consumer of Events(), present but not the thing under test here —
+	// draining it so it cannot be blamed if something downstream stalls.
 	go func() {
 		for range b.Events() {
 		}
 	}()
-
-	var got []Transcript
-	timeout := time.After(3 * time.Second)
-	for len(got) < 2 {
-		select {
-		case tr, ok := <-b.Transcripts():
-			if !ok {
-				t.Fatalf("transcript channel closed after %d of 2", len(got))
-			}
-			got = append(got, tr)
-		case <-timeout:
-			t.Fatalf("timed out with %d of 2 transcripts", len(got))
-		}
-	}
-	if got[0].Text != "hello" || got[0].Final {
-		t.Errorf("first transcript = %+v, want {hello false}", got[0])
-	}
-	if got[1].Text != "hello there" || !got[1].Final {
-		t.Errorf("second transcript = %+v, want {hello there true}", got[1])
-	}
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -173,12 +151,43 @@ func TestBridgeRun_ModelledEventsStillReachExistingDestinations(t *testing.T) {
 	t.Fatalf("sink saw %d media (want 1) and %d clears (want 1)", len(media), clears)
 }
 
+// TestBridgeRun_UndrainedTranscriptEventsDoNotStallTheSink: Run never waits on
+// a consumer, so more transcript events than Events() buffers, unread, leave
+// the audio behind them flowing.
+func TestBridgeRun_UndrainedTranscriptEventsDoNotStallTheSink(t *testing.T) {
+	be := newFakeBackend(t)
+	for i := 0; i < 40; i++ {
+		be.toSend = append(be.toSend, ServerEvent{Type: EventTranscriptDone, Transcript: "chatter"})
+	}
+	be.toSend = append(be.toSend, ServerEvent{Type: EventAudioDelta, Delta: frameB64()})
+	ctx := testCtx(t)
+
+	c, err := Dial(ctx, be.url())
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer c.Close()
+
+	sink := &recordingSink{}
+	b := NewBridge(c, sink)
+	go func() { _ = b.Run(ctx) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if media, _ := sink.snapshot(); len(media) == 1 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("audio behind unread transcript events never reached the sink")
+}
+
 // --- the concurrent-Run hazard ------------------------------------------------
 
 // TestBridgeRun_ConcurrentSecondRunReturnsRefusalWithoutPanic guards the
 // hazard the ticket calls out by name: adding a second channel means a second
-// close, and "the loser would panic closing an already-closed transcript
-// channel on the way out" (bridge.go:64) if a second close path were added
+// close, and "the loser would panic closing an already-closed
+// channel on the way out" if a second close path were added
 // under the CAS guard's losing branch. The ticket's own hazard section says:
 //
 //	"write a test asserting a concurrent second `Run` still returns the

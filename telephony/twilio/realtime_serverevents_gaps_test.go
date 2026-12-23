@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -59,19 +60,14 @@ func (s *syncBuffer) String() string {
 // their existing destinations unchanged".
 //
 // An implementation publishing only from Run's default: branch satisfies the
-// frozen suite and fails this test, which is the point. Asserting both
-// channels on one call is what makes it discriminating: a transcript event
-// must arrive on the transcript channel AND on the server-event channel, so
-// neither "routed to the old destination only" nor "diverted to the new
-// channel only" can pass.
+// frozen suite and fails this test, which is the point. A transcript event
+// must reach the consumer with its Transcript field filled.
 func TestServerEventChan_ReceivesModelledEventsToo(t *testing.T) {
 	sech := make(chan ServerEvent, testChanBuffer)
-	tch := make(chan Transcript, testChanBuffer)
 
 	be := newFakeRealtimeBackend(t)
 	h := newRealtimeHarnessWith(t, NewStreamHandler(be.url(),
 		withServerEventChan(sech),
-		WithTranscriptChan(tch),
 	))
 	waitBackendReady(t, be, h)
 
@@ -89,18 +85,7 @@ func TestServerEventChan_ReceivesModelledEventsToo(t *testing.T) {
 	emitTranscript(t, be, "hello", false)
 	emitTranscript(t, be, "hello there", true)
 
-	// The existing destination still sees it.
-	select {
-	case tr := <-tch:
-		if tr.Text != "hello" {
-			t.Fatalf("transcript = %q, want %q", tr.Text, "hello")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the modelled event never reached the transcript channel")
-	}
-
-	// And so does the server-event channel, for every modelled type.
-	var got []string
+	var got, texts []string
 	for len(got) < len(want) {
 		select {
 		case ev := <-sech:
@@ -108,6 +93,9 @@ func TestServerEventChan_ReceivesModelledEventsToo(t *testing.T) {
 				t.Fatalf("a modelled event must carry Raw too, like any other event (type %q)", ev.Type)
 			}
 			got = append(got, ev.Type)
+			if ev.Transcript != "" {
+				texts = append(texts, ev.Transcript)
+			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("a MODELLED event never reached the server-event channel: got %v, want %v. "+
 				"Behavior 2 feeds it for EVERY event Run reads, not only unmodelled ones and "+
@@ -119,6 +107,9 @@ func TestServerEventChan_ReceivesModelledEventsToo(t *testing.T) {
 			t.Fatalf("server-event channel delivered %v, want %v", got, want)
 		}
 	}
+	if strings.Join(texts, "|") != "hello|hello there" {
+		t.Fatalf("transcript events must carry their text, partial then final, got %q", texts)
+	}
 }
 
 // TestServerEventChan_PreservesArrivalOrder closes the round-2 major.
@@ -129,9 +120,8 @@ func TestServerEventChan_ReceivesModelledEventsToo(t *testing.T) {
 // consecutive events passed all fifteen tests, proven by a mutation that
 // dispatched every other event from a short-lived goroutine.
 //
-// Transcripts() is documented to yield "transcription results in arrival
-// order" (bridge.go). Events() carries the same expectation and, until this
-// test, none of the same enforcement.
+// Events() is documented to publish in arrival order (bridge.go) and, until
+// this test, nothing enforced it.
 func TestServerEventChan_PreservesArrivalOrder(t *testing.T) {
 	ch := make(chan ServerEvent, testChanBuffer)
 
